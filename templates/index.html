@@ -2728,6 +2728,10 @@ body.dig-mode .nav-tabs{margin-bottom:0}
 body.dig-mode .bar{margin:10px 0 0}
 .dig{--pad:var(--dig-pad,var(--clear-top));position:fixed;left:0;right:0;top:var(--dig-top,0px);bottom:0;overflow:hidden;color:#e8e8e0;
   background:#0c0a09 radial-gradient(120% 60% at 50% 62%,#35271b,#17110d 60%,#0c0a09)}
+.dig-cols{position:absolute;inset:0;display:flex}
+.dig-one{position:relative;flex:1;min-width:0;overflow:hidden}
+/* side by side, the way back and the hint are said once */
+.dig-one+.dig-one .dig-leave,.dig-cols:not([data-n="1"])>.dig-one:not(:nth-child(2)) .dig-hint{display:none}
 .dig button{font-family:var(--font);color:inherit;background:none;border:0;padding:0;cursor:pointer}
 .dig button:focus-visible,.dig-scroll:focus-visible{outline:2px solid #f1c23f;outline-offset:-2px}
 /* touch-action: the box moves itself, see static/dig.js */
@@ -2799,16 +2803,13 @@ body.dig-mode .bar{margin:10px 0 0}
 /* desktop only: a real sleeve's size, measured against a bank card */
 .dig-size{display:none}
 @media(min-width:761px){
-  .dig-size{position:absolute;z-index:2;right:20px;top:54px;display:flex;align-items:center;gap:4px;font-size:14px}
+  .dig-size{position:absolute;z-index:2;right:20px;top:9px;display:flex;align-items:center;gap:4px;font-size:14px}
+  .dig-top{padding-right:330px}
   .dig-size button{height:34px;padding:0 12px;border-radius:5px;font-size:14px;color:#c9c5ba}
   .dig-size button[aria-pressed="true"]{background:#f1c23f;color:#17110d;font-weight:700}
   .dig-size button:hover:not([aria-pressed="true"]){color:#fff}
 }
-@media(min-width:761px) and (max-width:1180px){
-  .dig-head{justify-content:flex-start;padding-left:56px}
-  .dig-now{min-width:0;max-width:calc(100% - 470px)}
-}
-.dig-ruler{position:absolute;z-index:3;right:20px;top:98px;padding:18px 20px 20px;border-radius:6px;background:#17110d;
+.dig-ruler{position:absolute;z-index:3;right:20px;top:54px;padding:18px 20px 20px;border-radius:6px;background:#17110d;
   box-shadow:0 14px 44px #000c,inset 0 0 0 1px #ffffff24;font-size:15px;line-height:1.45}
 .dig-ruler[hidden]{display:none}
 .dig-ruler p{margin:0 0 14px;max-width:400px}
@@ -6040,7 +6041,7 @@ let digTab = 'info';
 let digMotion = null;          // the sleeve's flight, while it is in the air
 let digBarOpen = false;        // search and filters, unfolded above the box
 let digMeasured = Number(localStorage.getItem('vinyl-px-per-mm')) || 0;
-let digReal = localStorage.getItem('vinyl-dig-size') !== 'fit';
+let digReal = localStorage.getItem('vinyl-dig-size') === 'real';
 
 const digCalm = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 const digSheetOpen = () => digHeld !== null;
@@ -6126,7 +6127,7 @@ function renderDig(recs) {
     fonts.rel = 'stylesheet';
     fonts.href = 'https://fonts.googleapis.com/css2?family=Space+Mono:wght@700&family=Zilla+Slab:wght@700&display=swap';
     document.head.append(fonts);
-    digBox = VinylDig.mount({ sleeve: digSleeve, calm: digCalm,
+    digBox = VinylDig.shelf({ sleeve: digSleeve, calm: digCalm,
       onPull: r => openDetail(r.id), onLeave: () => setViewMode('grid') });
     digBox.root.insertAdjacentHTML('beforeend', `
       <div class="dig-top">
@@ -6183,10 +6184,14 @@ function digPlace() {
 let digScaleNow = '';
 function digSize() {
   const real = digReal && !isPhone();
-  const key = real + ':' + digMeasured;
+  // three boxes side by side, where there is room for them; at real size one
+  // sleeve already fills the window
+  const boxes = !real && window.innerWidth >= 900 ? 3 : 1;
+  const key = [real, digMeasured, boxes].join(':');
   if (key !== digScaleNow) {
     digScaleNow = key;
     digBox.setScale(real, digMeasured);
+    digBox.columns(boxes);
   }
   digBox.root.querySelectorAll('[data-dig-size="real"],[data-dig-size="fit"]').forEach(b =>
     b.setAttribute('aria-pressed', String((b.dataset.digSize === 'real') === digReal)));

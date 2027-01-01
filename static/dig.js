@@ -155,9 +155,38 @@ const VinylDig = (function () {
   function cratesFrom(groups) {
     let at = 0;
     return groups.map(g => {
-      const c = { label: g.label, at, n: g.records.length };
+      // `skip` and `of` are for a crate cut in two by split(): how many of it
+      // stand in the box before this one, and how many it holds altogether
+      const c = { label: g.label, at, n: g.records.length, skip: g.skip || 0, of: g.of || g.records.length };
       at += c.n;
       return c;
+    });
+  }
+
+  /* The list cut into n boxes of the same size, each with its own crates. A cut
+   * moves to the edge of a crate when one is close by; otherwise the crate goes
+   * on in the next box, which then opens with its plate again. */
+  function split(list, groups, n) {
+    const edges = [];
+    if (groups) groups.reduce((at, g) => { edges.push(at); return at + g.records.length; }, 0);
+    const slack = Math.floor(list.length / n / 10);
+    const cuts = [0];
+    for (let k = 1; k < n; k++) {
+      const even = Math.round(list.length * k / n);
+      const near = edges.filter(e => Math.abs(e - even) <= slack).sort((a, b) => Math.abs(a - even) - Math.abs(b - even))[0];
+      cuts.push(near === undefined ? even : near);
+    }
+    cuts.push(list.length);
+    return cuts.slice(0, -1).map((from, k) => {
+      const to = cuts[k + 1];
+      if (!groups) return { list: list.slice(from, to), groups: null };
+      const mine = [];
+      groups.forEach((g, i) => {
+        const a = Math.max(from, edges[i]), b = Math.min(to, edges[i] + g.records.length);
+        if (a < b) mine.push({ label: g.label, records: g.records.slice(a - edges[i], b - edges[i]),
+                               skip: a - edges[i], of: g.records.length });
+      });
+      return { list: list.slice(from, to), groups: mine };
     });
   }
 
@@ -165,14 +194,14 @@ const VinylDig = (function () {
                  "700 16px Inter,sans-serif", "700 15px 'Space Mono',monospace"];
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 
-  /* The box itself. `o`:
+  /* One box. `o`:
    *   sleeve(r)   { id, title, sub, cover, hue, blur, inches } for a record
    *   onPull(r)   the facing sleeve was tapped
    *   onLeave()   back to the covers
    *   calm()      whether motion should be skipped */
   function mount(o) {
     const root = document.createElement('div');
-    root.className = 'dig';
+    root.className = 'dig-one';
     root.innerHTML = `
       <div class="dig-scroll" tabindex="0" aria-label="Box of records. Up and down arrows flip, left and right change crate, Enter pulls the record out.">
         <div class="dig-box"><div class="dig-rail l"></div><div class="dig-rail r"></div><div class="dig-bin"><i class="dig-shade"></i></div></div>
@@ -277,9 +306,12 @@ const VinylDig = (function () {
       const left = (box.width - s) / 2;
       set(el, 'width', s + 'px');
       // Behind another full sleeve only a top edge shows, so only that much is
-      // kept as a picture. Whole ones at real size are more than a graphics card
-      // will hold, and it starts dropping pieces of the page.
-      set(el, 'height', (covered ? Math.min(s, box.room + 60) : s) + 'px');
+      // kept as a picture. Three boxes of whole ones, or one at real size, are
+      // more than a graphics card will hold, and it starts dropping pieces of the
+      // page. `covered` is how high the sleeve in front reaches. In steps, since a
+      // new height means painting the sleeve again.
+      const shows = covered === null ? s : Math.ceil((up - covered + 50) / .74 / 96) * 96;
+      set(el, 'height', Math.min(s, shows) + 'px');
       set(el, 'transformOrigin', at.tilt ? '50% 100%' : '50% 0');
       set(el, 'transform', `translate(${left}px,${at.y}px) ` +
         (at.tilt ? `perspective(${box.size * 5.4}px) rotateX(${-at.tilt}deg)` : `scale(${at.scale})`));
@@ -297,7 +329,7 @@ const VinylDig = (function () {
       if (!list.length) return;
       const near = new Set();
       const plated = new Set();
-      let covered = false;             // a full-size sleeve stands in front by now
+      let covered = null;              // how high the last full-size sleeve in front reaches
       rows().forEach(row => {
         const r = list[row.i], n = sleeveNode(r), z = 3 * (list.length - row.i);
         near.add(r.id);
@@ -307,7 +339,7 @@ const VinylDig = (function () {
           put(plate, row.plate.x, row.plate.up, z + 1, 1, 0, covered);
         }
         put(n.el, row.x, row.up, z, n.side, row.down, covered);
-        if (row.x > 1 && n.side === 1) covered = true;
+        if (row.x > 1 && n.side === 1) covered = row.up;
         // The edge is drawn lying in the plane of the cover, so once the sleeve
         // is tipped it takes more of it to look nearly as thick.
         if (n.thick) {
@@ -334,7 +366,7 @@ const VinylDig = (function () {
       const s = o.sleeve(list[f]), k = crateAt(crates, f), c = crates[k];
       q('.dig-cap b').textContent = s.title;
       q('.dig-cap span').textContent = s.sub + (s.year ? ', ' + s.year : '');
-      q('.dig-now').innerHTML = c ? `${esc(c.label)}<small>${f - c.at + 1} of ${c.n}</small>`
+      q('.dig-now').innerHTML = c ? `${esc(c.label)}<small>${c.skip + f - c.at + 1} of ${c.of}</small>`
                                   : `All records<small>${f + 1} of ${list.length}</small>`;
       q('.dig-prev').disabled = f === 0;
       q('.dig-next').disabled = !c || k === crates.length - 1;
@@ -439,9 +471,10 @@ const VinylDig = (function () {
       });
     }
 
-    /* A new list, or the same one with changed records. Whatever faced you
-     * still does, if it is still in the box. */
-    function update(next, groups) {
+    /* A new list, or the same one with changed records. What faces you is
+     * `face` if this box holds it, or else whatever did before; with neither
+     * left, the same place in the box, or its start when `afresh`. */
+    function update(next, groups, face, afresh) {
       const keep = list[front] && list[front].id;
       settle();
       const order = l => l.map(r => r.id).join() + '|' + crates.map(c => c.label + c.at).join();
@@ -465,7 +498,7 @@ const VinylDig = (function () {
         const el = document.createElement('div');
         el.className = 'dig-plate';
         const face = FACES[k % 4], family = face.split('px ')[1];
-        el.innerHTML = `<button type="button" tabindex="-1">${esc(c.label)}<small>${c.n}</small></button><b>${esc(c.label)}</b>`;
+        el.innerHTML = `<button type="button" tabindex="-1">${esc(c.label)}<small>${c.of}</small></button><b>${esc(c.label)}</b>`;
         const tab = el.firstChild, big = el.lastChild;
         tab.style.font = face; tab.style.lineHeight = '32px';
         tab.style[['left', 'right', 'left'][k % 3]] = ['5%', '4%', '30%'][k % 3];
@@ -475,8 +508,9 @@ const VinylDig = (function () {
         bin.append(el);
         return el;
       });
-      const stays = list.findIndex(r => r.id === keep);
-      const at = stays !== -1 ? stays : clamp(front, 0, Math.max(0, last()));
+      const asked = list.findIndex(r => r.id === face);
+      const stays = asked !== -1 ? asked : list.findIndex(r => r.id === keep);
+      const at = stays !== -1 ? stays : afresh ? 0 : clamp(front, 0, Math.max(0, last()));
       front = -1;
       measure();
       jump(at);
@@ -595,8 +629,71 @@ const VinylDig = (function () {
     };
   }
 
+  /* One box, or several side by side with the list shared out between them. To
+   * the page it is a single box: it asks for a record and the right one answers.
+   * `active` is the box last touched, the one "the record facing you" is in. */
+  function shelf(o) {
+    const root = document.createElement('div');
+    root.className = 'dig';
+    root.innerHTML = '<div class="dig-cols"></div>';
+    const cols = root.firstChild;
+    const boxes = [];
+    let parts = [], list = [], groups = null, want = 1, active = 0, scale = [false, null];
+
+    function add() {
+      const box = mount(o), i = boxes.length;
+      const touch = () => { active = i; };
+      ['pointerdown', 'wheel', 'focusin'].forEach(e => box.root.addEventListener(e, touch, { passive: true, capture: true }));
+      box.setScale(...scale);
+      boxes.push(box);
+    }
+    const holder = id => parts.findIndex(p => p.list.some(r => r.id === id));
+
+    function update(next, nextGroups, face) {
+      const facing = face !== undefined ? face : (boxes[active] && boxes[active].current() || {}).id;
+      list = next; groups = nextGroups;
+      const n = list.length < want ? 1 : want, recount = n !== parts.length;
+      parts = split(list, groups, n);
+      while (boxes.length < n) add();
+      boxes.forEach((b, i) => {
+        if (i >= n) { b.root.remove(); return; }
+        if (b.root.parentNode !== cols) cols.append(b.root);
+      });
+      cols.dataset.n = n;
+      parts.forEach((p, i) => boxes[i].update(p.list, p.groups, facing, n > 1 || recount));
+      active = Math.max(0, holder(facing));
+    }
+
+    return {
+      root, update,
+      /* How many boxes to share the list between. */
+      columns(n) {
+        if (n === want) return;
+        want = n;
+        if (list.length) update(list, groups);
+      },
+      setScale(...s) { scale = s; boxes.forEach(b => b.setScale(...s)); },
+      focus: () => boxes[active].focus(),
+      current: () => boxes[active] ? boxes[active].current() : null,
+      crates: () => parts.flatMap((p, i) => boxes[i].crates()),
+      show(id) {
+        const i = holder(id);
+        if (i === -1) return false;
+        active = i;
+        return boxes[i].show(id);
+      },
+      neighbour(d) {
+        const now = boxes[active].current();
+        return now ? list[list.findIndex(r => r.id === now.id) + d] || null : null;
+      },
+      hold(id) { const i = holder(id); parts.forEach((p, k) => boxes[k].hold(k === i ? id : null)); },
+      slot: () => boxes[active].slot(),
+      nodeOf: id => { const i = holder(id); return i === -1 ? null : boxes[i].nodeOf(id); },
+    };
+  }
+
   return { SLEEVE_MM, CARD_MM, DEFAULT_PX_PER_MM, STEP, AHEAD, PACE, REACH, cleanScale, boxFor, thickness, rest, glide, stack, pose,
-           crateAt, cratesFrom, mount };
+           crateAt, cratesFrom, split, mount, shelf };
 })();
 
 if (typeof module !== 'undefined' && module.exports) module.exports = VinylDig;

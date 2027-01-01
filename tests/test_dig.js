@@ -164,3 +164,40 @@ test('a thick sleeve makes room for itself before and behind, without a jump', (
     });
   });
 });
+
+// ── several boxes side by side ──────────────────────────────────────────────
+
+const shelf = sizes => {
+  let id = 0;
+  const groups = sizes.map((n, k) => ({ label: 'c' + k, records: Array.from({ length: n }, () => ({ id: id++ })) }));
+  return { groups, list: groups.flatMap(g => g.records) };
+};
+
+test('three boxes share every record out evenly, in order', () => {
+  [[180], [38, 7, 60, 75], [1, 1, 1], [5, 5]].forEach(sizes => {
+    const { list, groups } = shelf(sizes);
+    const parts = D.split(list, groups, 3);
+    assert.deepStrictEqual(parts.flatMap(p => p.list), list);
+    parts.forEach(p => {
+      assert.ok(Math.abs(p.list.length - list.length / 3) <= list.length / 15 + 1, sizes + ': ' + p.list.length);
+      assert.deepStrictEqual(p.groups.flatMap(g => g.records), p.list);
+    });
+  });
+});
+
+test('a crate cut in two still counts as one', () => {
+  const { list, groups } = shelf([10, 80]);
+  const parts = D.split(list, groups, 3);
+  assert.deepStrictEqual(parts.map(p => p.groups.map(g => [g.label, g.skip, g.of])),
+    [[['c0', 0, 10], ['c1', 0, 80]], [['c1', 20, 80]], [['c1', 50, 80]]]);
+});
+
+test('a cut goes to the edge of a crate when there is one close by', () => {
+  const { list, groups } = shelf([29, 61]);
+  assert.deepStrictEqual(D.split(list, groups, 3).map(p => p.list.length), [29, 31, 30]);
+});
+
+test('without crates the list is only cut', () => {
+  const { list } = shelf([9]);
+  assert.deepStrictEqual(D.split(list, null, 3).map(p => [p.list.length, p.groups]), [[3, null], [3, null], [3, null]]);
+});

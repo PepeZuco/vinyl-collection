@@ -3746,7 +3746,9 @@ test('dig draws the filtered list as sleeves, and covers come back untouched', a
 
 test('the plates in the box are the crates of the other views', async () => {
   const { doc, read } = await boot('#view=dig&crate=genre');
-  const plates = [...doc.querySelectorAll('.dig-plate > b')].map(b => b.textContent);
+  // a crate that goes on in the next box has its plate there as well
+  const plates = [...doc.querySelectorAll('.dig-plate > b')].map(b => b.textContent)
+    .filter((label, i, all) => label !== all[i - 1]);
   assert.deepStrictEqual(plates, JSON.parse(read(
     'JSON.stringify(VinylGrouping.buildGroups(filtered(), groupBy, countryNameOf).map(g => g.label))')));
 });
@@ -3872,4 +3874,23 @@ test('A-Z sits beside month and cuts the box by artist letter, in artist order',
   assert.strictEqual(read('sortBy'), 'bought_date');
   win.setSortBy('year');
   assert.deepStrictEqual(on(), ['By year'], 'a sort with no button of its own shows none as chosen');
+});
+
+test('on a computer the box fits by default and is three, sharing every record', async () => {
+  const { win, doc, read } = await boot('', true);
+  win.innerWidth = 1400;
+  win.render();
+  assert.strictEqual($(doc, '[data-dig-size="fit"]').getAttribute('aria-pressed'), 'true');
+  const sizes = JSON.parse(read(
+    "JSON.stringify(VinylDig.split(filtered(), null, 3).map(p => p.list.length))"));
+  assert.strictEqual(count(doc, '.dig-one'), read('filtered().length') < 3 ? 1 : 3);
+  assert.strictEqual(sizes.reduce((a, b) => a + b, 0), read('filtered().length'));
+  // the last record is in another box than the first, and can still be pulled
+  const id = read('filtered()[filtered().length - 1].id');
+  win.openDetail(id);
+  assert.strictEqual(read('digHeld'), id);
+  assert.strictEqual(read('digBox.current().id'), id);
+  win.innerWidth = 390;
+  win.render();
+  assert.strictEqual(count(doc, '.dig-one'), 1);
 });
