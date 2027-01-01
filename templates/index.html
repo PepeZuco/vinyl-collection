@@ -2857,7 +2857,6 @@ body.dig-mode .bar{margin:10px 0 0}
 .dig-sec{padding:4px 0 28px}
 .dig-sec+.dig-sec{border-top:1px solid var(--border);padding-top:20px}
 .dig-sec>h3{margin:0 0 12px;font-size:17px;font-weight:700}
-.dig-sec:last-child{min-height:calc(100dvh - var(--clear-top) - 46px)}
 @media(min-width:900px){
   .dig-sheet-in{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:56px;align-items:start;padding-top:84px}
   .dig-hold{position:sticky;top:84px;width:min(66%,66vh)}
@@ -6038,6 +6037,7 @@ function render() {
 let digBox = null;
 let digHeld = null;            // id of the record out of the box, while it is out
 let digTab = 'info';
+let digPicked = null;          // the tab last tapped, until the page is moved by hand
 let digMotion = null;          // the sleeve's flight, while it is in the air
 let digBarOpen = false;        // search and filters, unfolded above the box
 let digMeasured = Number(localStorage.getItem('vinyl-px-per-mm')) || 0;
@@ -6251,6 +6251,8 @@ function digSheetEl() {
     <div class="dig-info"></div></div>`;
   document.body.append(el);
   el.addEventListener('scroll', () => digMarkTab(), { passive: true });
+  // a tab that was picked stays lit until the page is moved by hand
+  ['pointerdown', 'wheel', 'keydown'].forEach(e => el.addEventListener(e, () => { digPicked = null; }, { passive: true, capture: true }));
   const hold = el.querySelector('.dig-hold');
   let from = null;
   hold.addEventListener('pointerdown', e => { from = e.target.closest('button') ? null : e.clientY; });
@@ -6289,8 +6291,8 @@ function digFill(r) {
   digMarkTab();
 }
 
-/* Brings a section to just under the tabs. All three are always there, so this
- * is only a place to scroll to. */
+/* Brings a section to just under the tabs, or as near as the end of the page
+ * allows. All three are always there, so this is only a place to scroll to. */
 function digShowTab(tab, at_once) {
   const el = digSheetEl(), sec = document.getElementById('digSec-' + tab);
   if (!sec) return;
@@ -6298,18 +6300,26 @@ function digShowTab(tab, at_once) {
   const under = (parseFloat(getComputedStyle(tabs).top) || 0) + tabs.offsetHeight;
   const top = el.scrollTop + sec.getBoundingClientRect().top - el.getBoundingClientRect().top - under + 1;
   if (at_once || digCalm()) el.scrollTop = top; else el.scrollTo({ top, behavior: 'smooth' });
-  digMarkTab(tab);
+  digPicked = tab;
+  digMarkTab();
 }
 
-/* Lights the tab of the section being read: the last one to have reached the
- * tabs, or `tab` when one was just picked. */
-function digMarkTab(tab) {
+/* Lights the tab of the section being read: the one just picked, or else the
+ * last to have reached the tabs. The page ends where its content does, so the
+ * last sections may never get that far; they have their turn just before the
+ * end instead. */
+function digMarkTab() {
   const el = digSheetEl(), tabs = el.querySelector('.dm-tabs');
   if (!tabs) return;
-  const line = tabs.getBoundingClientRect().bottom;
-  tabs.classList.toggle('stuck', el.scrollTop > 0 && tabs.getBoundingClientRect().top <= (parseFloat(getComputedStyle(tabs).top) || 0) + 1);
-  digTab = tab || Object.keys(DIG_TABS).filter(t =>
-    document.getElementById('digSec-' + t).getBoundingClientRect().top <= line + 24).pop() || 'info';
+  const rest = parseFloat(getComputedStyle(tabs).top) || 0, at = el.scrollTop, end = el.scrollHeight - el.clientHeight;
+  const edge = el.getBoundingClientRect().top;
+  tabs.classList.toggle('stuck', at > 0 && tabs.getBoundingClientRect().top <= edge + rest + 1);
+  const names = Object.keys(DIG_TABS);
+  const reached = names.filter((t, i) => {
+    const comes = at + document.getElementById('digSec-' + t).getBoundingClientRect().top - edge - rest - tabs.offsetHeight - 24;
+    return !i || at >= Math.max(1, Math.min(comes, end - 4 - 60 * (names.length - 1 - i)));
+  });
+  digTab = digPicked || reached.pop();
   tabs.querySelectorAll('[data-dig-tab]').forEach(b => {
     b.classList.toggle('on', b.dataset.digTab === digTab);
     b.setAttribute('aria-selected', String(b.dataset.digTab === digTab));
@@ -6364,6 +6374,7 @@ function digPull(r, focus) {
     return;
   }
   el.scrollTop = 0;
+  digPicked = null;
   digFill(r);
   el.classList.add('on');
   const path = inBox && !digCalm() && !applyingUrl ? digPath() : null;

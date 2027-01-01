@@ -3921,3 +3921,16 @@ test('side by side, every box opens at its first record when the crates change',
   press(win, $(doc, '[data-dig-crate="az"]'));
   assert.ok(atStart(), at().join());
 });
+
+test('a pulled record ends where its content does, and a picked tab stays lit', async () => {
+  const { win, doc } = await boot('#view=dig&rec=1');
+  const css = [...doc.querySelectorAll('style')].map(s => s.textContent).join('');
+  assert.doesNotMatch(css, /\.dig-sec[^{}]*\{[^}]*min-height/, 'empty space to scroll into');
+  const sheet = $(doc, '#digSheet'), lit = () => $(doc, '#digSheet .dm-tab.on').dataset.digTab;
+  press(win, $(doc, '[data-dig-tab="timeline"]'));
+  sheet.dispatchEvent(new win.Event('scroll'));
+  assert.strictEqual(lit(), 'timeline', 'the scroll it caused took the light away');
+  sheet.dispatchEvent(new win.Event('wheel'));
+  sheet.dispatchEvent(new win.Event('scroll'));
+  assert.strictEqual(lit(), 'info', 'by hand, at the top, it is info again');
+});
