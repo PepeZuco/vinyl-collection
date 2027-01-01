@@ -36,7 +36,7 @@ const VinylUrlState = (function () {
   const TABS = ['collection', 'timeline', 'stats', 'playlists', 'features'];
   const OWNERSHIPS = ['owned', 'wishlist'];
   const DIRS = ['asc', 'desc'];
-  const VIEWS = ['grid', 'list'];
+  const VIEWS = ['grid', 'list', 'dig'];
 
   /* The facets a link may name. Listed here rather than read from the filter
    * model so a hash can never reach a dimension the bar does not offer — and

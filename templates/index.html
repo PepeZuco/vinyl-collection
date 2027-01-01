@@ -2712,6 +2712,129 @@ body:not(.is-authed) .bar-views,body:not(.is-authed) #accViews{display:none!impo
 
 .multi-artist-badge{font-size:10px;opacity:.6;margin-right:4px}
 
+/* ── dig: the collection as a box of sleeves (static/dig.js) ─────────────────
+   The box takes the window from the search bar down to the tab bar, so the
+   title and the summary line step aside. Its scene is the same in both themes,
+   the way a wooden crate is; the record you pull out follows the theme. */
+body.dig-mode{overflow:hidden}
+body.dig-mode header,body.dig-mode .shelf-summary{display:none}
+body.dig-mode .bar{margin-top:12px}
+.dig{position:fixed;left:0;right:0;top:var(--dig-top,200px);bottom:0;overflow:hidden;color:#e8e8e0;
+  background:radial-gradient(120% 60% at 50% 62%,#35271b,#17110d 60%,#0c0a09)}
+.dig button{font-family:var(--font);color:inherit;background:none;border:0;padding:0;cursor:pointer}
+.dig button:focus-visible,.dig-scroll:focus-visible{outline:2px solid #f1c23f;outline-offset:-2px}
+.dig-scroll{position:absolute;inset:0;overflow:hidden auto;scroll-snap-type:y mandatory;scrollbar-width:none;
+  overscroll-behavior:none;outline:0;user-select:none;-webkit-user-select:none}
+.dig-scroll::-webkit-scrollbar{display:none}
+.dig-tall{position:relative}
+.dig-tall .stop{position:absolute;left:0;width:1px;height:1px;scroll-snap-align:start}
+.dig-stage{position:sticky;top:0;overflow:hidden}
+.dig-box{position:absolute;top:0;bottom:0;left:50%;transform:translateX(-50%)}
+.dig-bin{position:absolute;inset:0;isolation:isolate}
+.dig-rail{position:absolute;inset:0;pointer-events:none;
+  background:repeating-linear-gradient(91deg,#0000 0 7px,#3b210f55 7px 8px,#0000 8px 19px,#e0a56a22 19px 20px),linear-gradient(#3a2415,#8a5a34 70%,#a06c40)}
+.dig-rail.l{clip-path:polygon(0 100%,0 62%,15% 9%,18% 9%,8% 100%)}
+.dig-rail.r{clip-path:polygon(100% 100%,100% 62%,85% 9%,82% 9%,92% 100%)}
+.dig-rec,.dig-plate{position:absolute;left:0;top:0;will-change:transform;backface-visibility:hidden}
+.dig .dig-rec{display:block;overflow:hidden;border-radius:2px;
+  box-shadow:0 -3px 9px #0009,inset 0 1px #ffffff59}
+.dig-rec img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;pointer-events:none}
+.dig-rec img.blur{filter:blur(18px);transform:scale(1.15)}
+.dig-blank{position:absolute;inset:0;padding:7% 8%;text-align:left;font-size:16px;line-height:1.3;color:#fff;
+  background:linear-gradient(#0000004d,#0009)}
+.dig-blank b{display:block;font-size:24px;line-height:1.15;margin-bottom:6px}
+.dig-rec::after,.dig-plate::after{content:"";position:absolute;inset:0;background:#0b0705;opacity:var(--dim,0);pointer-events:none}
+.dig-rec.out{opacity:0}
+.dig-plate{pointer-events:none;container-type:inline-size;background:#232224;border-radius:3px;
+  box-shadow:0 -2px 6px #0008,inset 0 1px #ffffff2e}
+.dig-plate>b{position:absolute;left:6%;right:6%;top:16%;text-align:center;line-height:1;color:#f3f0e8;
+  transform:scaleY(2.3);transform-origin:50% 0;white-space:nowrap}
+.dig .dig-plate button{pointer-events:auto;position:absolute;bottom:calc(100% - 2px);height:31px;max-width:84%;
+  padding:0 14px;border-radius:5px 5px 0 0;background:linear-gradient(#323134,#232224);
+  box-shadow:0 -3px 7px #0007,inset 0 1px #ffffff3d;color:#f3f0e8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dig-plate small{font:500 13px var(--font);color:#b9b4aa;margin-left:9px}
+.dig-lip{position:absolute;left:0;right:0;bottom:0;pointer-events:none;box-shadow:0 -14px 26px #000a;
+  background:repeating-linear-gradient(1deg,#0000 0 9px,#3b210f40 9px 10px,#0000 10px 23px,#f0bd8426 23px 24px),linear-gradient(#b07a4a,#8a5a34 12%,#6d4424)}
+.dig-cap{position:absolute;left:0;right:0;bottom:0;max-width:760px;margin:auto;padding:0 20px;display:flex;
+  align-items:center;gap:14px;text-shadow:0 1px 2px #000a}
+.dig-cap>div{flex:1;min-width:0}
+.dig-cap b,.dig-cap span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dig-cap b{font-size:18px;color:#fff}
+.dig-cap span{font-size:15px;color:#f6e7d6}
+.dig .dig-pull{flex:none;height:44px;padding:0 18px;border-radius:5px;background:#17110d;color:#f1c23f;font-size:15px;font-weight:700;text-shadow:none}
+.dig-hint{position:absolute;left:0;right:0;margin:0;text-align:center;font-size:15px;pointer-events:none;transition:opacity .4s}
+.dig-hint span{display:inline-block;background:#17110de6;padding:7px 14px;border-radius:5px}
+.dig-hint.gone{opacity:0}
+.dig-head{position:absolute;top:0;left:0;right:0;display:flex;align-items:center;justify-content:center;
+  padding:4px 8px 16px;background:linear-gradient(#0c0a09 60%,#0c0a0900);pointer-events:none}
+.dig-head button{pointer-events:auto;width:44px;height:44px;flex:none;font-size:20px}
+.dig-head button:disabled{opacity:.25;cursor:default}
+.dig-now{flex:0 1 auto;min-width:190px;margin:0;text-align:center;font-size:19px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dig-now small{font-weight:400;font-size:14px;color:#aaa69c;margin-left:8px}
+.dig-leave{position:absolute;left:8px}
+/* desktop only: a real sleeve's size, measured against a bank card */
+.dig-size{display:none}
+@media(min-width:761px){
+  .dig-size{position:absolute;right:20px;top:8px;display:flex;align-items:center;gap:4px;font-size:14px}
+  .dig-size button{height:34px;padding:0 12px;border-radius:5px;font-size:14px;color:#c9c5ba}
+  .dig-size button[aria-pressed="true"]{background:#f1c23f;color:#17110d;font-weight:700}
+  .dig-size button:hover:not([aria-pressed="true"]){color:#fff}
+}
+@media(min-width:761px) and (max-width:1180px){
+  .dig-head{justify-content:flex-start;padding-left:56px}
+  .dig-now{min-width:0;max-width:calc(100% - 470px)}
+}
+.dig-ruler{position:absolute;z-index:3;right:20px;top:52px;padding:18px 20px 20px;border-radius:6px;background:#17110d;
+  box-shadow:0 14px 44px #000c,inset 0 0 0 1px #ffffff24;font-size:15px;line-height:1.45}
+.dig-ruler[hidden]{display:none}
+.dig-ruler p{margin:0 0 14px;max-width:400px}
+.dig-ruler .card{height:calc(var(--mm) * 53.98px);width:calc(var(--mm) * 85.6px);border-radius:calc(var(--mm) * 3.2px);
+  border:2px solid #f1c23f;background:#f1c23f1f;display:flex;align-items:center;justify-content:center;color:#f1c23f}
+.dig-ruler input{display:block;width:100%;height:44px;margin:8px 0;accent-color:#f1c23f}
+.dig-ruler .row{display:flex;justify-content:flex-end;gap:8px}
+.dig .dig-ruler .row button{height:44px;padding:0 16px;border-radius:5px;font-size:15px}
+.dig .dig-ruler .row .go{background:#f1c23f;color:#17110d;font-weight:700}
+
+/* the record in your hands */
+.dig-sheet{position:fixed;inset:0;z-index:90;visibility:hidden;overflow:hidden auto;overscroll-behavior:contain;color:var(--text)}
+.dig-sheet.on{visibility:visible}
+.dig-veil{position:fixed;inset:0;background:var(--bg);opacity:0}
+.dig-sheet-in{position:relative;min-height:100%;max-width:1160px;margin:auto;
+  padding:calc(62px + env(safe-area-inset-top,0px)) 20px calc(40px + env(safe-area-inset-bottom,0px))}
+.dig-sheet-bar{position:absolute;z-index:4;left:12px;right:12px;top:calc(8px + env(safe-area-inset-top,0px));display:flex;gap:4px;align-items:center;
+  opacity:0;transition:opacity .2s}
+.dig-sheet-bar .sp{flex:1}
+.dig-sheet-bar button{min-width:44px;height:44px;padding:0 10px;border:0;background:none;color:var(--text);font:600 15px var(--font);cursor:pointer}
+.dig-sheet-bar button i{font-size:19px}
+.dig-sheet-bar button:disabled{opacity:.25}
+.dig-sheet-bar .back{color:var(--accent)}
+.dig-hold{position:relative;width:min(64%,38vh);aspect-ratio:1;touch-action:none;cursor:grab;transform-origin:0 0}
+.dig-cover{position:absolute;inset:0;border-radius:2px;overflow:hidden;box-shadow:0 14px 40px #0009}
+.dig-cover img{width:100%;height:100%;object-fit:cover;display:block;pointer-events:none}
+.dig-disc{position:absolute;inset:2%;transition:transform .55s cubic-bezier(.2,.8,.3,1);container-type:inline-size}
+.dig-disc .disc{--d:100cqw}
+.dig-sheet.play .dig-disc{transform:translateX(48%)}
+.dig-sheet.play .dig-disc .disc{animation:idle-spin 4s linear infinite}
+.dig-sheet.play .dig-sheet-bar{opacity:1}
+.dig-info{opacity:0;transform:translateY(16px);transition:.3s;margin-top:22px}
+.dig-sheet.play .dig-info{opacity:1;transform:none}
+.dig-info .dm-tab{min-height:44px;font-size:12px}
+@media(min-width:900px){
+  .dig-sheet-in{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:56px;align-items:start;padding-top:84px}
+  .dig-hold{position:sticky;top:84px;width:min(66%,66vh)}
+  .dig-info{margin-top:0}
+}
+@media(max-width:760px){
+  body.dig-mode .bar{margin-top:calc(8px + env(safe-area-inset-top,0px));margin-bottom:8px}
+  .dig{bottom:calc(58px + env(safe-area-inset-bottom,0px))}
+  .dig-now{min-width:0;padding:0 2px;flex:1}
+  .dig-head{padding-left:52px;padding-right:8px}
+}
+@media(prefers-reduced-motion:reduce){
+  .dig-disc,.dig-info,.dig-hint{transition:none}
+  .dig-sheet.play .dig-disc .disc{animation:none}
+}
+
 /* group view — crates divided by whatever "sort by" is set to */
 .crate-bar{display:flex;align-items:center;gap:12px;margin:-6px 0 12px;font-size:12px;color:var(--muted)}
 .crate-bar .spacer{flex:1}
@@ -3916,6 +4039,7 @@ body:not(.is-authed) .bar-views,body:not(.is-authed) #accViews{display:none!impo
         <div class="view-toggle" id="viewToggle">
           <button class="view-btn active" id="viewGridBtn" data-view="grid" title="grid view" aria-label="grid view"><i class="ti ti-layout-grid"></i></button>
           <button class="view-btn" id="viewListBtn" data-view="list" title="list view" aria-label="list view"><i class="ti ti-list"></i></button>
+          <button class="view-btn" id="viewDigBtn" data-view="dig" title="dig through the box" aria-label="dig view"><i class="ti ti-archive"></i></button>
         </div>
         <button class="dice-btn" id="randomBtn" title="surprise me from this filter" aria-label="random record from this filter">
           <div class="dice-die"><div class="dice-face" id="diceFace"></div></div>
@@ -5116,6 +5240,7 @@ body:not(.is-authed) .bar-views,body:not(.is-authed) #accViews{display:none!impo
 <script src="/static/spend.js"></script>
 <script src="/static/admin.js"></script>
 <script src="/static/standins.js"></script>
+<script src="/static/dig.js"></script>
 <script src="/static/scanstream.js"></script>
 <script src="/static/queue.js"></script>
 <script src="/static/idle-spotlight.js"></script>
@@ -5789,8 +5914,7 @@ function applyUrlState(st, params) {
   // reload carries no view parameter — applying the default here overwrote a
   // saved list-view preference every time.
   if (/(^|&)view=/.test(params || '')) setViewMode(st.view);
-  else { document.getElementById('viewGridBtn').classList.toggle('active', viewMode === 'grid');
-         document.getElementById('viewListBtn').classList.toggle('active', viewMode === 'list'); }
+  else syncViewButtons();
   syncArrange();
 
   if (st.tab !== currentTab) switchTab(st.tab); else applyQueryChange();
@@ -5843,6 +5967,7 @@ function filtered() {
 
 function render() {
   document.getElementById('setupBanner').classList.toggle('hidden', !setupMode);
+  syncDigMode();
   if (setupMode) { renderSetup(); return; }
   const recs = filtered();
   renderCount(recs.length);
@@ -5853,6 +5978,7 @@ function render() {
     c.innerHTML = `<div class="empty"><i class="ti ti-disc"></i>${records.length ? 'no records match your filters.' : 'no records yet. add your first vinyl.'}</div>`;
     return;
   }
+  if (viewMode === 'dig') { renderDig(recs); return; }
   c.innerHTML = groupBy !== 'none' ? cratesHTML(recs) : recordsHTML(recs);
   c.querySelectorAll('[data-id]').forEach(el =>
     el.addEventListener('click', () => openDetail(Number(el.dataset.id)))
@@ -5863,6 +5989,278 @@ function render() {
   observeCardsForGlow();
   scrollTracksToMatch(c);
 }
+
+// ── dig: the box of sleeves ─────────────────────────────────────────────────
+// A third way to draw the same filtered, sorted list. The box itself and its
+// arithmetic are in static/dig.js; this is what it needs from the page, and the
+// record you pull out of it. Covers and List never reach any of this.
+let digBox = null;
+let digHeld = null;            // id of the record out of the box, while it is out
+let digTab = 'info';
+let digMotion = null;          // the sleeve's flight, while it is in the air
+let digMeasured = Number(localStorage.getItem('vinyl-px-per-mm')) || 0;
+let digReal = localStorage.getItem('vinyl-dig-size') !== 'fit';
+
+const digCalm = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+const digSheetOpen = () => digHeld !== null;
+
+function digOn() {
+  return viewMode === 'dig' && currentTab === 'collection' && !setupMode;
+}
+
+/* Called by render() and by a tab change: the page's chrome steps aside for the
+ * box and comes back after it. */
+function syncDigMode() {
+  const on = digOn();
+  const was = document.body.classList.contains('dig-mode');
+  document.body.classList.toggle('dig-mode', on);
+  if (on && !was) window.scrollTo(0, 0);
+  return on;
+}
+
+function digSleeve(r) {
+  return { id: r.id, title: r.album_name || 'untitled', sub: artistDisplay(r) || 'unknown', year: r.year,
+           cover: r.cover_url, hue: genreColor(r.genre), inches: Number(r.size) || 12,
+           blur: !!r.censored && !revealedCovers.has(r.id) };
+}
+
+function renderDig(recs) {
+  if (!digBox) {
+    // two of the plate faces are used nowhere else, so nobody else loads them
+    const fonts = document.createElement('link');
+    fonts.rel = 'stylesheet';
+    fonts.href = 'https://fonts.googleapis.com/css2?family=Space+Mono:wght@700&family=Zilla+Slab:wght@700&display=swap';
+    document.head.append(fonts);
+    digBox = VinylDig.mount({ sleeve: digSleeve, calm: digCalm,
+      onPull: r => openDetail(r.id), onLeave: () => setViewMode('grid') });
+    digBox.root.insertAdjacentHTML('beforeend', `
+      <div class="dig-size" role="group" aria-label="sleeve size">
+        <button type="button" data-dig-size="real">Real size</button>
+        <button type="button" data-dig-size="fit">Fit</button>
+        <button type="button" data-dig-size="measure">Measure screen</button>
+      </div>
+      <div class="dig-ruler" hidden>
+        <p>Hold a bank card against the screen and move the slider until the outline matches it. Sleeves will then be the size of real ones.</p>
+        <div class="card">bank card</div>
+        <input type="range" id="digRuler" min="2.5" max="9" step="0.02" aria-label="outline size">
+        <div class="row"><button type="button" data-dig-size="later">Not now</button><button type="button" class="go" data-dig-size="save">It matches</button></div>
+      </div>`);
+    digBox.root.addEventListener('click', e => {
+      const b = e.target.closest('[data-dig-size]');
+      if (b) digSizeAction(b.dataset.digSize);
+    });
+    digBox.root.querySelector('#digRuler').addEventListener('input', e =>
+      digBox.root.querySelector('.dig-ruler').style.setProperty('--mm', e.target.value));
+    new ResizeObserver(digPlace).observe(document.getElementById('filterBar'));
+    window.addEventListener('resize', digPlace);
+  }
+  const c = document.getElementById('recordsContainer');
+  if (digBox.root.parentNode !== c) { c.innerHTML = ''; c.append(digBox.root); }
+  digPlace();
+  digSize();
+  digBox.update(recs, groupBy !== 'none' ? VinylGrouping.buildGroups(recs, groupBy, countryNameOf) : null);
+  if (digHeld !== null) digBox.hold(digHeld);
+}
+
+// the box starts where the bar ends, and the bar grows when its filters open
+function digPlace() {
+  if (!digBox || !digOn()) return;
+  const bar = document.getElementById('filterBar').getBoundingClientRect();
+  digBox.root.style.setProperty('--dig-top', Math.round(bar.bottom + 8) + 'px');
+  digSize();
+}
+
+/* Real size is a desktop idea: a phone is narrower than any sleeve. */
+let digScaleNow = '';
+function digSize() {
+  const real = digReal && !isPhone();
+  const key = real + ':' + digMeasured;
+  if (key !== digScaleNow) {
+    digScaleNow = key;
+    digBox.setScale(real, digMeasured);
+    // the first time at real size, the screen has to be measured to mean it
+    if (real && !digMeasured && !localStorage.getItem('vinyl-dig-asked')) digRuler(true);
+  }
+  digBox.root.querySelectorAll('[aria-pressed],[data-dig-size="real"],[data-dig-size="fit"]').forEach(b =>
+    b.setAttribute('aria-pressed', String((b.dataset.digSize === 'real') === digReal)));
+}
+
+function digRuler(open) {
+  const el = digBox.root.querySelector('.dig-ruler');
+  el.hidden = !open;
+  if (!open) return;
+  const now = digMeasured || VinylDig.DEFAULT_PX_PER_MM;
+  el.style.setProperty('--mm', now);
+  el.querySelector('input').value = now;
+}
+
+function digSizeAction(what) {
+  if (what === 'measure') { digRuler(digBox.root.querySelector('.dig-ruler').hidden); return; }
+  if (what === 'later' || what === 'save') {
+    if (what === 'save') {
+      digMeasured = Number(digBox.root.querySelector('#digRuler').value);
+      localStorage.setItem('vinyl-px-per-mm', digMeasured);
+      digReal = true;
+      localStorage.setItem('vinyl-dig-size', 'real');
+    }
+    localStorage.setItem('vinyl-dig-asked', '1');
+    digRuler(false);
+  } else {
+    digReal = what === 'real';
+    localStorage.setItem('vinyl-dig-size', what);
+    if (!digReal) digRuler(false);
+  }
+  digSize();
+}
+
+// ── the record out of the box ───────────────────────────────────────────────
+// Its tabs are the drawer's own blocks, so the two can never tell different
+// stories about a record; only the frame around them is different.
+const DIG_TABS = { info: 'Info', tracks: 'Tracks', timeline: 'Timeline' };
+
+function digSheetEl() {
+  let el = document.getElementById('digSheet');
+  if (el) return el;
+  el = document.createElement('section');
+  el.id = 'digSheet';
+  el.className = 'dig-sheet';
+  el.setAttribute('role', 'dialog');
+  el.setAttribute('aria-modal', 'true');
+  el.setAttribute('aria-label', 'record');
+  el.innerHTML = `<div class="dig-veil"></div><div class="dig-sheet-in">
+    <div class="dig-sheet-bar">
+      <button type="button" class="back" onclick="digPutBack()"><i class="ti ti-arrow-down"></i> Put back</button><span class="sp"></span>
+      <button type="button" id="digPrev" onclick="digStep(-1)" aria-label="previous record"><i class="ti ti-chevron-left"></i></button>
+      <button type="button" id="digNext" onclick="digStep(1)" aria-label="next record"><i class="ti ti-chevron-right"></i></button>
+      <button type="button" id="digEdit" onclick="openEdit(currentDetailId)" aria-label="edit record"><i class="ti ti-pencil"></i> Edit</button>
+    </div>
+    <div class="dig-hold"><div class="dig-disc"></div><div class="dig-cover"></div></div>
+    <div class="dig-info"></div></div>`;
+  document.body.append(el);
+  const hold = el.querySelector('.dig-hold');
+  let from = null;
+  hold.addEventListener('pointerdown', e => { from = e.target.closest('button') ? null : e.clientY; });
+  hold.addEventListener('pointerup', e => { if (from !== null && e.clientY - from > -10) digPutBack(); from = null; });
+  return el;
+}
+
+function digFill(r) {
+  const el = digSheetEl(), top = el.scrollTop;
+  const sleeve = digSleeve(r);
+  const key = [r.id, r.cover_url, sleeve.blur, r.vinyl_color, r.label_color].join('|');
+  if (el.dataset.key !== key) {          // logging a play must not blink the cover
+    el.dataset.key = key;
+    el.querySelector('.dig-disc').innerHTML = `<span class="disc" style="${discStyle(r)}"></span>`;
+    const cover = el.querySelector('.dig-cover');
+    cover.style.backgroundColor = sleeve.hue;
+    cover.innerHTML = `<span class="dig-blank"><b>${esc(sleeve.title)}</b>${esc(sleeve.sub)}</span>` +
+      (r.cover_url ? `<div style="position:absolute;inset:0">${censorWrap(r, `<img src="${r.cover_url}" alt="" draggable="false">`)}</div>` : '');
+  }
+  const BODY = { info: dmInfoTabHTML, tracks: dmTracksTabHTML, timeline: dmTimelineTabHTML };
+  el.querySelector('.dig-info').innerHTML = dmHeaderHTML(r, 'dig') +
+    `<div class="dm-tabs" role="tablist">${Object.keys(DIG_TABS).map(t =>
+      `<button type="button" role="tab" class="dm-tab${t === digTab ? ' on' : ''}" aria-selected="${t === digTab}" onclick="digShowTab('${t}')">${DIG_TABS[t]}</button>`).join('')}</div>` +
+    `<div role="tabpanel">${BODY[digTab](r)}</div>`;
+  el.querySelector('#digEdit').hidden = !authed;
+  el.querySelector('#digPrev').disabled = !digBox.neighbour(-1);
+  el.querySelector('#digNext').disabled = !digBox.neighbour(1);
+  el.scrollTop = top;
+}
+
+function digShowTab(tab) {
+  if (!DIG_TABS[tab]) return;
+  digTab = tab;
+  const r = records.find(x => x.id === digHeld);
+  if (r) digFill(r);
+}
+
+/* The flight between the box and the page: up out of the box first, then over.
+ * Measured at the moment it starts, so it is right wherever the box stands. */
+function digPath() {
+  const from = digBox.nodeOf(digHeld), to = digSheetEl().querySelector('.dig-hold');
+  if (!from || !to.animate) return null;
+  const a = from.getBoundingClientRect(), b = to.getBoundingClientRect();
+  if (!a.width || !b.width) return null;
+  const s = a.width / b.width, x = a.left - b.left, y = a.top - b.top;
+  const lift = Math.min(a.height * .42, window.innerHeight * .3);
+  return [{ transform: `translate(${x}px,${y}px) scale(${s})` },
+          { transform: `translate(${x}px,${y - lift}px) scale(${s * 1.03})`, offset: .45, easing: 'cubic-bezier(.4,0,.2,1)' },
+          { transform: 'none' }];
+}
+
+function digPull(r, focus) {
+  if (focus) digTab = 'timeline';
+  const fresh = !digSheetOpen();
+  const inBox = digBox.show(r.id);
+  digHeld = r.id;
+  const el = digSheetEl();
+  if (!fresh) { digBox.hold(r.id); digFill(r); return; }
+  el.scrollTop = 0;
+  digFill(r);
+  el.classList.add('on');
+  const path = inBox && !digCalm() && !applyingUrl ? digPath() : null;
+  digBox.hold(r.id);
+  const veil = el.querySelector('.dig-veil');
+  veil.style.opacity = 1;
+  const settled = () => {
+    digMotion = null;
+    if (digHeld === null) return;
+    el.classList.add('play');
+    el.querySelector('.back').focus({ preventScroll: true });
+  };
+  if (!path) { settled(); return; }
+  veil.animate([{ opacity: 0 }, { opacity: 0, offset: .35 }, { opacity: 1 }], { duration: 680 });
+  digMotion = el.querySelector('.dig-hold').animate(path, { duration: 680, easing: 'cubic-bezier(.3,0,.3,1)' });
+  digMotion.onfinish = settled;
+}
+
+/* Put away without ceremony: the edit form is opening, or Back was pressed. */
+function digShut() {
+  if (!digSheetOpen()) return;
+  if (digMotion) { digMotion.onfinish = null; digMotion.cancel(); digMotion = null; }
+  const el = digSheetEl();
+  el.classList.remove('on', 'play');
+  el.querySelector('.dig-veil').style.opacity = 0;
+  digHeld = null;
+  digBox.hold(null);
+}
+
+function digPutBack() {
+  if (!digSheetOpen() || digMotion) return;
+  const el = digSheetEl(), hold = el.querySelector('.dig-hold');
+  const revealed = revealedCovers.has(digHeld);
+  const done = () => { digMotion = null; closeDetail(); if (revealed) render(); digBox.focus(); };
+  el.scrollTop = 0;
+  const path = digCalm() ? null : digPath();
+  if (!path) { done(); return; }
+  el.classList.remove('play');
+  path.reverse();
+  path[1].offset = .55;
+  const o = { duration: 560, delay: 220, easing: 'cubic-bezier(.3,0,.3,1)', fill: 'forwards' };
+  const veil = el.querySelector('.dig-veil').animate([{ opacity: 1 }, { opacity: 0 }], Object.assign({}, o, { duration: 400 }));
+  digMotion = hold.animate(path, o);
+  digMotion.onfinish = () => { const m = digMotion; done(); m.cancel(); veil.cancel(); };
+}
+
+/* The neighbour in the box, without putting this one back first. */
+function digStep(d) {
+  const next = !digMotion && digBox.neighbour(d);
+  if (next) openDetail(next.id);
+}
+
+document.addEventListener('keydown', e => {
+  if (!digSheetOpen() || shotIsOpen()) return;
+  // a form or a dialog opened over the record has the keys
+  if (document.querySelector('.overlay:not(.hidden)')) return;
+  if (e.key === 'Escape') digPutBack();
+  else if (e.key === 'ArrowRight') digStep(1);
+  else if (e.key === 'ArrowLeft') digStep(-1);
+  else if (e.key === 'Tab') {
+    const all = [...digSheetEl().querySelectorAll('button:not(:disabled):not([hidden]),a[href]')];
+    const edge = e.shiftKey ? all[0] : all[all.length - 1];
+    if (document.activeElement === edge) { e.preventDefault(); (e.shiftKey ? all[all.length - 1] : all[0]).focus(); }
+  }
+});
 
 // ── setup mode ─────────────────────────────────────────────────────────────
 // The physical shelf, not the filtered/sorted view of it: the whole collection,
@@ -6317,14 +6715,20 @@ function cardHTML(r) {
 // ── grid / list view toggle ─────────────────────────────────────────────────
 // Independent of crates: it only decides how a set of records renders, so it
 // applies the same way to the flat list and to each crate's body.
-let viewMode = localStorage.getItem('vinyl-view-mode') === 'list' ? 'list' : 'grid';
+const VIEW_BUTTONS = { grid: 'viewGridBtn', list: 'viewListBtn', dig: 'viewDigBtn' };
+let viewMode = VIEW_BUTTONS[localStorage.getItem('vinyl-view-mode')]
+  ? localStorage.getItem('vinyl-view-mode') : 'grid';
+
+function syncViewButtons() {
+  Object.keys(VIEW_BUTTONS).forEach(mode =>
+    document.getElementById(VIEW_BUTTONS[mode]).classList.toggle('active', viewMode === mode));
+}
 
 function setViewMode(mode) {
   viewMode = mode;
   trackEvent('view-mode', { mode });
   localStorage.setItem('vinyl-view-mode', mode);
-  document.getElementById('viewGridBtn').classList.toggle('active', mode === 'grid');
-  document.getElementById('viewListBtn').classList.toggle('active', mode === 'list');
+  syncViewButtons();
   render();
   syncUrl();
 }
@@ -6432,6 +6836,7 @@ function shelfBtnState(id) {
 }
 
 function renderDetailContent(r) {
+  if (digSheetOpen()) { digFill(r); return; }
   // phone cover carousel + desktop vertical carousel both navigate the same
   // list as the header's prev/next arrows
   const dmRecs = detailNavRecords();
@@ -6665,13 +7070,13 @@ function focusDetail(focus) {
 function focusLetGo() {
   detailFocus = null;
   detailFocusTimer = null;
-  document.querySelectorAll('#detailBody .hit').forEach(el => el.classList.add('letting-go'));
+  document.querySelectorAll('#detailBody .hit, #digSheet .hit').forEach(el => el.classList.add('letting-go'));
   detailFadeTimer = idleUnref(setTimeout(focusForget, FOCUS_FADE_MS));
 }
 
 function focusForget() {
   detailFadeTimer = null;
-  document.querySelectorAll('#detailBody .hit').forEach(el =>
+  document.querySelectorAll('#detailBody .hit, #digSheet .hit').forEach(el =>
     el.classList.remove('hit', 'letting-go',
       'hit-bought', 'hit-cleaned', 'hit-played', 'hit-liked', 'hit-note'));
 }
@@ -7459,8 +7864,9 @@ function openDetail(id, focus) {
   trackEvent('record-open', { record: VinylAnalytics.recordLabel(r) });
   confirmDeleteId = null;
   currentDetailId = id;
-  startSlideTilt();
+  if (!digOn()) startSlideTilt();
   focusDetail(focus);
+  if (digOn() && digBox) { digPull(r, focus); syncUrl(true); return; }
   renderDetailContent(r);
   updateDetailNavVisibility();
   document.getElementById('detailOverlay').classList.remove('hidden');
@@ -7603,6 +8009,7 @@ function renderDetailFoot(id) {
 
 function closeDetail(){
   const leftId = currentDetailId;
+  digShut();
   stopSlideTilt();
   document.getElementById('detailOverlay').classList.add('hidden');
   confirmDeleteId=null;currentDetailId=null;focusDetail(null);
@@ -9777,7 +10184,7 @@ function shotWordsOf(thumb){
 
 function openShot(id, thumb){
   if(!VinylNotes.isImageId(id)) return;
-  const pane = thumb && thumb.closest && thumb.closest('#ddInfo, #dmInfo');
+  const pane = thumb && thumb.closest && thumb.closest('#ddInfo, #dmInfo, #digSheet');
   const thumbs = pane ? [...pane.querySelectorAll('.note-shot')] : [];
   // {id, words} rather than two lists walked by one index: the caption changes
   // as the walk crosses notes, and a second array could drift out of step.
@@ -12778,8 +13185,8 @@ window.addEventListener('resize', function () {
     e => onSetupSearch(e.target.value));
   document.getElementById('viewGridBtn').addEventListener('click', () => setViewMode('grid'));
   document.getElementById('viewListBtn').addEventListener('click', () => setViewMode('list'));
-  document.getElementById('viewGridBtn').classList.toggle('active', viewMode === 'grid');
-  document.getElementById('viewListBtn').classList.toggle('active', viewMode === 'list');
+  document.getElementById('viewDigBtn').addEventListener('click', () => setViewMode('dig'));
+  syncViewButtons();
   document.getElementById('morePanel').addEventListener('click', e => {
     if (e.target.closest('.menu-item')) document.getElementById('morePanel').classList.add('hidden');
   });
@@ -13678,9 +14085,10 @@ function renderArrangePanel() {
       <div class="ap-phone">
         <div class="ap-rule"></div>
         <div class="ap-sec">Show as</div>
-        <div class="ap-seg" role="group" aria-label="covers or list">
+        <div class="ap-seg" role="group" aria-label="covers, list or dig">
           <button data-view-mode="grid" aria-pressed="${viewMode === 'grid'}"><i class="ti ti-layout-grid"></i>Covers</button>
           <button data-view-mode="list" aria-pressed="${viewMode === 'list'}"><i class="ti ti-list"></i>List</button>
+          <button data-view-mode="dig" aria-pressed="${viewMode === 'dig'}"><i class="ti ti-archive"></i>Dig</button>
         </div>
       </div>
     </div>
@@ -13694,7 +14102,11 @@ document.addEventListener('click', e => {
   else if (t.dataset.dir) setSortDir(t.dataset.dir);
   else if (t.dataset.crateMode) setCrates(t.dataset.crateMode);
   else if (t.hasAttribute('data-crates-toggle')) setCrates(crateBy === 'none' ? 'sort' : 'none');
-  else if (t.dataset.viewMode) { setViewMode(t.dataset.viewMode); renderArrangePanel(); }
+  else if (t.dataset.viewMode) {
+    setViewMode(t.dataset.viewMode);
+    // the box is behind this sheet, so picking it is also being done here
+    if (viewMode === 'dig') closeArrangePanel(); else renderArrangePanel();
+  }
 });
 
 // clicking away closes it — read off the path, since every choice redraws it
@@ -13771,6 +14183,8 @@ function switchTab(tab) {
   closeFacetPop();
   closeArrangePanel();
   syncMobileTabbar();
+  // the box cannot be measured while its page is hidden
+  if (syncDigMode() && records.length) render();
 
   if (heavyRenderTimer) { clearTimeout(heavyRenderTimer); heavyRenderTimer = null; }
   // Leaving the tab stops the replay — no timer runs behind another view.

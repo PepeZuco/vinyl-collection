@@ -1,0 +1,88 @@
+// Tests for the arithmetic of the box of sleeves (static/dig.js).
+// Run by tests/test_dig.py so `pytest` stays the single command.
+
+const test = require('node:test');
+const assert = require('node:assert');
+const D = require('../static/dig.js');
+
+const PHONE = { w: 390, h: 587, top: 56, lip: 70 };
+const DESK = { w: 1440, h: 690, top: 56, lip: 82 };
+const none = () => false;
+
+test('a fitted sleeve stands wholly inside the window', () => {
+  [PHONE, DESK].forEach(o => {
+    const b = D.boxFor(o);
+    assert.ok(b.size <= o.w * .8);
+    assert.ok(b.base <= o.h - o.lip, 'the base is under the lip');
+    assert.ok(b.base - b.size - b.room >= o.top);
+  });
+});
+
+test('real size is 315 mm at the measured scale', () => {
+  const b = D.boxFor(Object.assign({ real: true, pxPerMm: 3 }, DESK));
+  assert.strictEqual(Math.round(b.size), 945);
+  assert.strictEqual(b.held, false);
+  assert.ok(b.room >= 40);
+});
+
+test('real size is held to the width of the window and says so', () => {
+  const b = D.boxFor(Object.assign({ real: true, pxPerMm: 5 }, DESK));
+  assert.ok(b.size <= DESK.w && b.held);
+});
+
+test('tipped sleeves stay in view even when the base is below the window', () => {
+  const b = D.boxFor(Object.assign({ real: true, pxPerMm: 3.78 }, DESK));
+  assert.ok(b.base > DESK.h);
+  assert.ok(b.fallen - b.size * .27 < DESK.h - DESK.lip);
+});
+
+test('a box with no window yet has no NaN in it', () => {
+  const b = D.boxFor({ w: 0, h: 0, top: 56, lip: 68 });
+  Object.values(b).forEach(v => assert.ok(!Number.isNaN(v)));
+  const at = D.pose(0, 0, b, b.size);
+  assert.ok(Number.isFinite(at.y) && Number.isFinite(at.scale));
+});
+
+test('an absurd stored scale is ignored', () => {
+  ['', null, 'x', 0, -4, 900].forEach(v => assert.strictEqual(D.cleanScale(v), null));
+  assert.strictEqual(D.cleanScale('4.2'), 4.2);
+});
+
+test('sleeves behind peek out further the deeper they are, inside the room', () => {
+  const ups = D.stack(0, 200, none, 120).map(r => r.up);
+  for (let i = 1; i < ups.length; i++) assert.ok(ups[i] > ups[i - 1]);
+  assert.ok(ups[ups.length - 1] < 120);
+});
+
+test('only what is near is drawn, however large the collection', () => {
+  const rows = D.stack(500, 5000, none, 120);
+  assert.ok(rows.length < 60);
+  assert.ok(rows[0].i < 500 && rows[rows.length - 1].i > 500);
+});
+
+test('nothing jumps as one sleeve hands over to the next', () => {
+  const box = D.boxFor(PHONE), starts = i => i % 3 === 0;
+  const at = p => new Map(D.stack(p, 40, starts, box.room).map(r => [r.i, D.pose(r.x, r.up, box, box.size)]));
+  [4, 5, 6].forEach(k => {
+    const a = at(k - 1e-6), b = at(k + 1e-6);
+    b.forEach((pose, i) => {
+      if (!a.has(i) || i > k + 30) return;
+      assert.ok(Math.abs(pose.y - a.get(i).y) < .05, `sleeve ${i} jumped at ${k}`);
+      assert.ok(Math.abs(pose.tilt - a.get(i).tilt) < .05);
+    });
+  });
+});
+
+test('crates keep their order, their starts and their counts', () => {
+  const c = D.cratesFrom([{ label: 'A', records: [1, 2] }, { label: 'B', records: [3] }, { label: 'C', records: [4, 5] }]);
+  assert.deepStrictEqual(c.map(x => [x.label, x.at, x.n]), [['A', 0, 2], ['B', 2, 1], ['C', 3, 2]]);
+  assert.deepStrictEqual([0, 1, 2, 3, 4].map(i => D.crateAt(c, i)), [0, 0, 1, 2, 2]);
+});
+
+test('a single is never lost below the window at real size', () => {
+  const b = D.boxFor(Object.assign({ real: true, pxPerMm: 3.78 }, DESK));
+  const single = b.size * 7 / 12;
+  assert.strictEqual(Math.round(D.pose(0, 0, b, single).y), Math.round(D.pose(0, 0, b, b.size).y));
+  const roomy = D.boxFor(Object.assign({ real: true, pxPerMm: 1 }, DESK, { h: 1400 }));
+  assert.strictEqual(D.pose(0, 0, roomy, roomy.size / 2).y + roomy.size / 2, roomy.base, 'it stands on the floor');
+});

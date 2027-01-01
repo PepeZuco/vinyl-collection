@@ -3724,3 +3724,79 @@ test('with no tracker on the page nothing breaks', async () => {
   press(win, $(doc, '#recordsContainer .vcard'));
   assert.deepStrictEqual(errors, []);
 });
+
+// ── dig: the box of sleeves ─────────────────────────────────────────────────
+
+test('dig draws the filtered list as sleeves, and covers come back untouched', async () => {
+  const { win, doc, errors, read } = await boot();
+  const before = $(doc, '#recordsContainer').innerHTML;
+  press(win, $(doc, '#viewDigBtn'));
+  assert.ok(doc.body.classList.contains('dig-mode'));
+  assert.strictEqual(count(doc, '#recordsContainer .vcard'), 0);
+  assert.strictEqual(count(doc, '.dig-rec'), read('filtered().length'));
+  assert.match(win.location.hash, /view=dig/);
+  press(win, $(doc, '.dig-leave'));
+  assert.ok(!doc.body.classList.contains('dig-mode'));
+  assert.strictEqual($(doc, '#recordsContainer').innerHTML, before);
+  assert.deepStrictEqual(errors, []);
+});
+
+test('the plates in the box are the crates of the other views', async () => {
+  const { doc, read } = await boot('#view=dig&crate=genre');
+  const plates = [...doc.querySelectorAll('.dig-plate > b')].map(b => b.textContent);
+  assert.deepStrictEqual(plates, JSON.parse(read(
+    'JSON.stringify(VinylGrouping.buildGroups(filtered(), groupBy, countryNameOf).map(g => g.label))')));
+});
+
+test('dig follows a filter, says when nothing matches, and comes back', async () => {
+  const { win, doc } = await boot('#view=dig&f.genre=Jazz');
+  assert.strictEqual(count(doc, '.dig-rec'), RECORDS.filter(r => r.have_it && r.genre === 'Jazz').length);
+  $(doc, '#searchInput').value = 'zzzzqqqq';
+  win.applyQueryChange();
+  assert.match($(doc, '#recordsContainer').textContent, /no records match/);
+  $(doc, '#searchInput').value = '';
+  win.applyQueryChange();
+  assert.ok(count(doc, '.dig-rec') > 0);
+});
+
+test('a pulled record shows info, tracks and timeline, and goes back', async () => {
+  const { win, doc, errors, read } = await boot('#view=dig');
+  win.openDetail(1);
+  const sheet = $(doc, '#digSheet');
+  assert.ok(sheet.classList.contains('on'));
+  assert.ok($(doc, '#detailOverlay').classList.contains('hidden'), 'the drawer opened as well');
+  assert.match(win.location.hash, /rec=1/);
+  assert.match(sheet.textContent, /Benedito Calixto/);
+  press(win, sheet.querySelectorAll('[role=tab]')[1]);
+  assert.match(sheet.textContent, /Chasing Pavements/);
+  press(win, sheet.querySelectorAll('[role=tab]')[2]);
+  assert.ok(sheet.querySelectorAll('.dm-hist-entry').length > 0);
+  press(win, $(doc, '#digSheet .back'));
+  assert.ok(!sheet.classList.contains('on'));
+  assert.strictEqual(read('currentDetailId'), null);
+  assert.strictEqual(read('digBox.current().id'), 1, 'the box lost its place');
+  assert.deepStrictEqual(errors, []);
+});
+
+test('logging a play from the box updates the record that is out', async () => {
+  const { win, doc } = await boot('#view=dig&rec=1');
+  assert.ok($(doc, '#digSheet').classList.contains('on'), 'a link to a record did not open it');
+  win.logPlayed(1);
+  assert.match($(doc, '#digSheet .dm-chip.plays').textContent, /3/);
+  assert.ok($(doc, '#detailOverlay').classList.contains('hidden'));
+});
+
+test('editing from the box puts the record away first', async () => {
+  const { win, doc } = await boot('#view=dig&rec=1');
+  win.openEdit(1);
+  assert.ok(!$(doc, '#digSheet').classList.contains('on'));
+  assert.ok(!$(doc, '#formOverlay').classList.contains('hidden'));
+});
+
+test('a record opened from another tab still uses the drawer', async () => {
+  const { win, doc } = await boot('#view=dig');
+  win.switchTab('timeline');
+  assert.ok(!doc.body.classList.contains('dig-mode'));
+  win.openDetail(1);
+  assert.ok(!$(doc, '#detailOverlay').classList.contains('hidden'));
+});
