@@ -90,7 +90,7 @@ def test_the_tab_bar_grows_by_the_inset_rather_than_spending_it(page):
         "its bottom inset is subtracted from the bar instead of added to it, "
         "squashing the icons and labels"
     )
-    tabbar = re.search(r"\.mobile-tabbar\{[^}]*\}", page, re.S)
+    tabbar = re.search(r"\.mobile-tabbar\{[^}]*position:fixed[^}]*\}", page, re.S)
     assert tabbar, "could not find the .mobile-tabbar rule at all"
     assert "height:var(--tabbar-h);" in tabbar.group(0)
     assert "padding-bottom:var(--tabbar-pad);" in tabbar.group(0)
