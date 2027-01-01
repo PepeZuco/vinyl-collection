@@ -155,21 +155,21 @@ const VinylDig = (function () {
   function cratesFrom(groups) {
     let at = 0;
     return groups.map(g => {
-      // `skip` and `of` are for a crate cut in two by split(): how many of it
-      // stand in the box before this one, and how many it holds altogether
-      const c = { label: g.label, at, n: g.records.length, skip: g.skip || 0, of: g.of || g.records.length };
+      const c = { label: g.label, at, n: g.records.length,
+                  letter: g.letter || '' };   // the letter an artist's own section is in
       at += c.n;
       return c;
     });
   }
 
-  /* The list cut into n boxes of the same size, each with its own crates. A cut
-   * moves to the edge of a crate when one is close by; otherwise the crate goes
-   * on in the next box, which then opens with its plate again. */
+  /* The list cut into n boxes of about the same size, each with its own crates.
+   * A box starts where a crate does, even if that makes it up to half as big
+   * again as its share. Only a crate too big for that is cut, and then each box
+   * has its plate and counts its own part of it from one. */
   function split(list, groups, n) {
     const edges = [];
     if (groups) groups.reduce((at, g) => { edges.push(at); return at + g.records.length; }, 0);
-    const slack = Math.floor(list.length / n / 10);
+    const slack = Math.max(0, Math.floor((list.length / n - 1) / 2));
     const cuts = [0];
     for (let k = 1; k < n; k++) {
       const even = Math.round(list.length * k / n);
@@ -183,8 +183,7 @@ const VinylDig = (function () {
       const mine = [];
       groups.forEach((g, i) => {
         const a = Math.max(from, edges[i]), b = Math.min(to, edges[i] + g.records.length);
-        if (a < b) mine.push({ label: g.label, records: g.records.slice(a - edges[i], b - edges[i]),
-                               skip: a - edges[i], of: g.records.length });
+        if (a < b) mine.push({ label: g.label, records: g.records.slice(a - edges[i], b - edges[i]), letter: g.letter });
       });
       return { list: list.slice(from, to), groups: mine };
     });
@@ -366,7 +365,7 @@ const VinylDig = (function () {
       const s = o.sleeve(list[f]), k = crateAt(crates, f), c = crates[k];
       q('.dig-cap b').textContent = s.title;
       q('.dig-cap span').textContent = s.sub + (s.year ? ', ' + s.year : '');
-      q('.dig-now').innerHTML = c ? `${esc(c.label)}<small>${c.skip + f - c.at + 1} of ${c.of}</small>`
+      q('.dig-now').innerHTML = c ? `${esc(c.label)}<small>${c.letter ? esc(c.letter) + ' · ' : ''}${f - c.at + 1} of ${c.n}</small>`
                                   : `All records<small>${f + 1} of ${list.length}</small>`;
       q('.dig-prev').disabled = f === 0;
       q('.dig-next').disabled = !c || k === crates.length - 1;
@@ -498,7 +497,7 @@ const VinylDig = (function () {
         const el = document.createElement('div');
         el.className = 'dig-plate';
         const face = FACES[k % 4], family = face.split('px ')[1];
-        el.innerHTML = `<button type="button" tabindex="-1">${esc(c.label)}<small>${c.of}</small></button><b>${esc(c.label)}</b>`;
+        el.innerHTML = `<button type="button" tabindex="-1">${esc(c.label)}<small>${c.n}</small></button><b>${esc(c.label)}</b>`;
         const tab = el.firstChild, big = el.lastChild;
         tab.style.font = face; tab.style.lineHeight = '32px';
         tab.style[['left', 'right', 'left'][k % 3]] = ['5%', '4%', '30%'][k % 3];
@@ -638,7 +637,7 @@ const VinylDig = (function () {
     root.innerHTML = '<div class="dig-cols"></div>';
     const cols = root.firstChild;
     const boxes = [];
-    let parts = [], list = [], groups = null, want = 1, active = 0, scale = [false, null];
+    let parts = [], list = [], groups = null, want = 1, active = 0, scale = [false, null], held = null, asked;
 
     function add() {
       const box = mount(o), i = boxes.length;
@@ -649,10 +648,16 @@ const VinylDig = (function () {
     }
     const holder = id => parts.findIndex(p => p.list.some(r => r.id === id));
 
-    function update(next, nextGroups, face) {
-      const facing = face !== undefined ? face : (boxes[active] && boxes[active].current() || {}).id;
+    /* `question` is what the list answers: the order, the crates, the filters.
+     * Side by side, every box opens at its first record when it changes. The
+     * same question again, after an edit say, leaves each box where it was, and
+     * so does a single box always, on the record you were looking at. */
+    function update(next, nextGroups, question) {
+      const facing = (boxes[active] && boxes[active].current() || {}).id;
       list = next; groups = nextGroups;
       const n = list.length < want ? 1 : want, recount = n !== parts.length;
+      const open = n > 1 && held === null && (recount || question !== asked);
+      asked = question;
       parts = split(list, groups, n);
       while (boxes.length < n) add();
       boxes.forEach((b, i) => {
@@ -660,8 +665,8 @@ const VinylDig = (function () {
         if (b.root.parentNode !== cols) cols.append(b.root);
       });
       cols.dataset.n = n;
-      parts.forEach((p, i) => boxes[i].update(p.list, p.groups, facing, n > 1 || recount));
-      active = Math.max(0, holder(facing));
+      parts.forEach((p, i) => boxes[i].update(p.list, p.groups, open ? p.list[0].id : facing, n > 1 || recount));
+      active = open ? 0 : Math.max(0, holder(facing));
     }
 
     return {
@@ -670,7 +675,7 @@ const VinylDig = (function () {
       columns(n) {
         if (n === want) return;
         want = n;
-        if (list.length) update(list, groups);
+        if (list.length) update(list, groups, asked);
       },
       setScale(...s) { scale = s; boxes.forEach(b => b.setScale(...s)); },
       focus: () => boxes[active].focus(),
@@ -686,7 +691,7 @@ const VinylDig = (function () {
         const now = boxes[active].current();
         return now ? list[list.findIndex(r => r.id === now.id) + d] || null : null;
       },
-      hold(id) { const i = holder(id); parts.forEach((p, k) => boxes[k].hold(k === i ? id : null)); },
+      hold(id) { held = id; const i = holder(id); parts.forEach((p, k) => boxes[k].hold(k === i ? id : null)); },
       slot: () => boxes[active].slot(),
       nodeOf: id => { const i = holder(id); return i === -1 ? null : boxes[i].nodeOf(id); },
     };

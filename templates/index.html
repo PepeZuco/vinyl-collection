@@ -6003,7 +6003,7 @@ function filtered() {
     else cmp = (a[s]||'').localeCompare(b_[s]||'');
     return sortDir === 'asc' ? cmp : -cmp;
   });
-  return base;
+  return groupBy === 'artist_initial' ? VinylGrouping.shelveArtists(base) : base;
 }
 
 function render() {
@@ -6162,7 +6162,8 @@ function renderDig(recs) {
   digPlace();
   digSize();
   syncDigTop();
-  digBox.update(recs, groupBy !== 'none' ? VinylGrouping.buildGroups(recs, groupBy, countryNameOf) : null);
+  digBox.update(recs, groupBy !== 'none' ? VinylGrouping.buildGroups(recs, groupBy, countryNameOf) : null,
+    JSON.stringify([groupBy, sortBy, sortDir, currentQuery()], (k, v) => v instanceof Set ? [...v] : v));
   if (digHeld !== null) digBox.hold(digHeld);
 }
 
@@ -6661,7 +6662,8 @@ function cratesHTML(recs) {
     const crateUrl = (groupBy === 'bought_where' && !crate.unknown)
       ? placeUrlOf(crate.label) : '';
     const sum = VinylGrouping.crateSummary(crate.records);
-    const sub = groupBy === 'bought_date' ? addedSpan(sum.firstDay, sum.lastDay) : '';
+    const sub = groupBy === 'bought_date' ? addedSpan(sum.firstDay, sum.lastDay)
+      : crate.letter ? 'in ' + crate.letter : '';
     return `<section class="crate${isShut ? ' collapsed' : ''}">
       <div class="crate-head-wrap">
       <button class="crate-head" data-crate="${esc(crate.id)}" aria-expanded="${!isShut}"${hue ? ` style="--crate-hue:${hue}"` : ''}>

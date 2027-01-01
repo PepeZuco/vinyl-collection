@@ -9,7 +9,7 @@ process.env.TZ = 'America/Sao_Paulo';
 const test = require('node:test');
 const assert = require('node:assert');
 
-const { bucketOf, buildGroups, avgRating, momentOf, lastPlayed, compareByGroup, setupBlocks,
+const { bucketOf, buildGroups, avgRating, momentOf, lastPlayed, compareByGroup, shelveArtists, setupBlocks,
         shelfPositionOf, setupLetterOf, crateSummary } = require('../static/grouping.js');
 
 // A record only needs the fields the bucket rule reads, so each test builds the
@@ -696,4 +696,36 @@ test('crate summary previews at most four covers, skipping records without one',
 test('crate summary spans the first and last day added', () => {
   const s = crateSummary([rec({ bought_date: '2026-10-09' }), rec({ bought_date: '2026-10-01' }), rec({})]);
   assert.deepStrictEqual([s.firstDay, s.lastDay], ['2026-10-01', '2026-10-09']);
+});
+
+// ── artists with a section of their own, A to Z ─────────────────────────────
+
+const BY = (...names) => names.map((artist, i) => rec({ id: i + 1, artist }));
+const cut = list => buildGroups(shelveArtists(list), 'artist_initial').map(g => [g.label, g.records.length, g.letter]);
+
+test('three records give an artist a section, after the rest of their letter', () => {
+  assert.deepStrictEqual(cut(BY('Sade', 'Taylor Swift', 'Taylor Swift', 'Taylor Swift', 'The Band', 'Tim Maia', 'Tim Maia', 'U2')),
+    [['S', 1, undefined], ['T', 3, undefined], ['Taylor Swift', 3, 'T'], ['U', 1, undefined]]);
+});
+
+test('several sections of a letter follow the order of the list', () => {
+  const t = ['Taylor Swift', 'Tim Maia'].flatMap(a => [a, a, a]);
+  assert.deepStrictEqual(cut(BY(...t, 'Toto')).map(c => c[0]), ['T', 'Taylor Swift', 'Tim Maia']);
+  assert.deepStrictEqual(cut(BY('Toto', ...t.reverse())).map(c => c[0]), ['T', 'Tim Maia', 'Taylor Swift']);
+});
+
+test('spelling an artist with other capitals or spaces is still the same artist', () => {
+  assert.deepStrictEqual(cut(BY('John Mayer', 'john mayer', ' John Mayer ')), [['John Mayer', 3, 'J']]);
+});
+
+test('compilations and blank artists never get a section', () => {
+  assert.deepStrictEqual(cut(BY('', '', '', 'A; B', 'A; B', 'A; B')).map(c => c[0]), ['Unknown artist', 'Various artists']);
+});
+
+test('no record is lost or repeated, and only the letter crates have sections', () => {
+  const list = BY('Abba', 'Abba', 'Abba', 'Aha', 'B.B. King');
+  const flat = shelveArtists(list);
+  assert.deepStrictEqual(flat.map(r => r.id).sort(), [1, 2, 3, 4, 5]);
+  assert.deepStrictEqual(buildGroups(flat, 'artist_initial').flatMap(g => g.records), flat);
+  assert.ok(!buildGroups(list, 'genre').some(g => g.letter));
 });

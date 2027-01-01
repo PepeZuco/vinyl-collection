@@ -224,17 +224,57 @@ const VinylGrouping = (function () {
     return dir === 'desc' ? -cmp : cmp;
   }
 
+  /* A to Z, an artist with this many records gets a section of their own, still
+   * within their letter, the way a shop puts a name on a divider. */
+  const SECTION_FROM = 3;
+
+  /* artist key -> the name to write on the divider, for those who have enough
+   * records in this list. Compilations and blank artists never do. */
+  function namedArtists(records) {
+    const seen = new Map();
+    for (const r of records) {
+      const name = (r.artist || '').trim();
+      if (!name || name.includes(';')) continue;
+      const key = name.toLowerCase(), had = seen.get(key);
+      if (had) had.n++; else seen.set(key, { name, n: 1 });
+    }
+    return new Map([...seen].filter(([, a]) => a.n >= SECTION_FROM).map(([key, a]) => [key, a.name]));
+  }
+
+  /* The same list with those artists moved to the end of their letter, each
+   * together: first everyone else under T, then Taylor Swift, then Tim Maia. In
+   * place, they would cut the letter in two and it would need its divider again.
+   * The list must already be in letter order. */
+  function shelveArtists(sorted) {
+    const named = namedArtists(sorted);
+    if (!named.size) return sorted;
+    const letters = new Map();
+    for (const r of sorted) {
+      const id = bucketOf(r, 'artist_initial').id;
+      if (!letters.has(id)) letters.set(id, { loose: [], own: new Map() });
+      const { loose, own } = letters.get(id), key = (r.artist || '').trim().toLowerCase();
+      if (!named.has(key)) loose.push(r);
+      else if (own.has(key)) own.get(key).push(r);
+      else own.set(key, [r]);
+    }
+    return [...letters.values()].flatMap(l => [...l.loose, ...[...l.own.values()].flat()]);
+  }
+
   /* Crates come out in the order their first record appears, so flattening them
    * reproduces the sorted list. That is what lets the detail drawer's prev/next
    * keep walking filtered() while matching the order on screen, and it means the
    * sort direction needs no handling here at all. */
   function buildGroups(sortedRecords, groupBy, countryName) {
     const crates = new Map();
+    const named = groupBy === 'artist_initial' ? namedArtists(sortedRecords) : new Map();
     for (const r of sortedRecords) {
-      const bucket = bucketOf(r, groupBy, countryName);
+      let bucket = bucketOf(r, groupBy, countryName);
+      const key = (r.artist || '').trim().toLowerCase();
+      if (named.has(key)) bucket = { id: 'artist:' + key, label: named.get(key), letter: bucket.label };
       if (!crates.has(bucket.id)) {
         const crate = { id: bucket.id, label: bucket.label, records: [] };
         if (bucket.code) crate.code = bucket.code;
+        if (bucket.letter) crate.letter = bucket.letter;
         crates.set(bucket.id, crate);
       }
       crates.get(bucket.id).records.push(r);
@@ -318,7 +358,7 @@ const VinylGrouping = (function () {
     };
   }
 
-  return { avgRating, momentOf, lastPlayed, bucketOf, compareByGroup, buildGroups, setupBlocks,
+  return { avgRating, momentOf, lastPlayed, bucketOf, compareByGroup, buildGroups, shelveArtists, setupBlocks,
            setupLetterOf, shelfPositionOf, crateSummary };
 })();
 

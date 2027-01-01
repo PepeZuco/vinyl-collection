@@ -3815,6 +3815,9 @@ test('a first visit opens on dig, with the filters folded and the crates in reac
   press(win, $(doc, '.dig-more'));
   assert.ok(!doc.body.classList.contains('dig-bar'));
   assert.match($(doc, '.dig-crates [aria-pressed="true"]').textContent, /^By /);
+  // a phone has one box, and it stays on the record you were looking at
+  win.innerWidth = 390;
+  win.render();
   const facing = read('digBox.current().id');
   press(win, $(doc, '[data-dig-crate="genre"]'));
   assert.strictEqual(read('crateBy'), 'genre');
@@ -3893,4 +3896,28 @@ test('on a computer the box fits by default and is three, sharing every record',
   win.innerWidth = 390;
   win.render();
   assert.strictEqual(count(doc, '.dig-one'), 1);
+});
+
+test('A-Z gives an artist with three records a named divider inside the letter', async () => {
+  const { win, doc, read } = await boot('#view=dig&sort=artist&dir=asc');
+  read("records.filter(r => r.have_it).slice(0, 3).forEach(r => { r.artist = 'Zeca Baleiro'; })");
+  win.render();
+  assert.ok([...doc.querySelectorAll('.dig-plate > b')].some(b => b.textContent === 'Zeca Baleiro'));
+  win.openDetail(read("filtered().find(r => r.artist === 'Zeca Baleiro').id"));
+  assert.ok([...doc.querySelectorAll('.dig-now')].some(e => /^Zeca BaleiroZ · 1 of 3$/.test(e.textContent)));
+});
+
+test('side by side, every box opens at its first record when the crates change', async () => {
+  const { win, doc, read } = await boot('', true);
+  win.innerWidth = 1400;
+  win.render();
+  const at = () => [...doc.querySelectorAll('.dig-now small')].map(e => e.textContent);
+  const atStart = () => at().length === 3 && at().every(t => /(^| )1 of/.test(t));
+  assert.ok(atStart(), at().join());
+  read('digBox.show(filtered()[filtered().length - 1].id)');
+  const moved = at().join();
+  win.render();
+  assert.strictEqual(at().join(), moved, 'drawing it again moved a box');
+  press(win, $(doc, '[data-dig-crate="az"]'));
+  assert.ok(atStart(), at().join());
 });

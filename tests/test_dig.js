@@ -173,28 +173,32 @@ const shelf = sizes => {
   return { groups, list: groups.flatMap(g => g.records) };
 };
 
-test('three boxes share every record out evenly, in order', () => {
-  [[180], [38, 7, 60, 75], [1, 1, 1], [5, 5]].forEach(sizes => {
+test('three boxes share every record, in order, and none is over half as big again', () => {
+  [[180], [38, 7, 60, 75], [1, 1, 1], [5, 5], [3, 1], [90, 90], [89, 2, 89], [60, 1, 30, 89]].forEach(sizes => {
     const { list, groups } = shelf(sizes);
     const parts = D.split(list, groups, 3);
     assert.deepStrictEqual(parts.flatMap(p => p.list), list);
     parts.forEach(p => {
-      assert.ok(Math.abs(p.list.length - list.length / 3) <= list.length / 15 + 1, sizes + ': ' + p.list.length);
+      assert.ok(p.list.length > 0 && p.list.length <= list.length / 2 + 1, sizes + ': ' + p.list.length);
       assert.deepStrictEqual(p.groups.flatMap(g => g.records), p.list);
     });
   });
 });
 
-test('a crate cut in two still counts as one', () => {
-  const { list, groups } = shelf([10, 80]);
+test('every box starts where a crate does', () => {
+  // the collection by month when this was asked for
+  const { list, groups } = shelf([38, 7, 1, 5, 26, 14, 6, 10, 9, 11, 5, 13, 3, 5, 9, 1, 1, 13, 3]);
   const parts = D.split(list, groups, 3);
-  assert.deepStrictEqual(parts.map(p => p.groups.map(g => [g.label, g.skip, g.of])),
-    [[['c0', 0, 10], ['c1', 0, 80]], [['c1', 20, 80]], [['c1', 50, 80]]]);
+  assert.deepStrictEqual(parts.map(p => p.list.length), [51, 65, 64]);
+  assert.deepStrictEqual(parts.map(p => p.groups[0].label), ['c0', 'c4', 'c9']);
+  assert.strictEqual(parts.reduce((a, p) => a + p.groups.length, 0), groups.length, 'a crate was cut');
 });
 
-test('a cut goes to the edge of a crate when there is one close by', () => {
-  const { list, groups } = shelf([29, 61]);
-  assert.deepStrictEqual(D.split(list, groups, 3).map(p => p.list.length), [29, 31, 30]);
+test('a crate too big for one box goes on in the next, counted from one again', () => {
+  const { list, groups } = shelf([10, 80]);
+  const parts = D.split(list, groups, 3);
+  assert.deepStrictEqual(parts.map(p => D.cratesFrom(p.groups).map(c => [c.label, c.at, c.n])),
+    [[['c0', 0, 10], ['c1', 10, 20]], [['c1', 0, 30]], [['c1', 0, 30]]]);
 });
 
 test('without crates the list is only cut', () => {
