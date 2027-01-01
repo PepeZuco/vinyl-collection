@@ -573,7 +573,7 @@ test('picking a sort brings the crates that go with it', async () => {
   assert.strictEqual(read('sortBy'), 'artist');
   assert.strictEqual(read('groupBy'), 'artist_initial');
   const labels = [...doc.querySelectorAll('#recordsContainer .crate-label')].map(e => e.textContent.trim());
-  assert.ok(labels.length && labels.every(l => /^[A-Z#]$|^Multiple artists$/.test(l)),
+  assert.ok(labels.length && labels.every(l => /^[A-Z#]$|^Various artists$/.test(l)),
     'crates were not letters: ' + labels.join(', '));
   assert.match($(doc, '#crateLabel').textContent, /letter/i);
 });

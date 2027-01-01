@@ -141,7 +141,7 @@ const VinylGrouping = (function () {
       case 'artist_initial': {
         const artist = (r.artist || '').trim();
         if (!artist) return { id: 'noartist', label: 'Unknown artist', rank: '', unknown: true };
-        if (artist.includes(';')) return { id: 'various', label: 'Multiple artists', rank: '', unknown: true };
+        if (artist.includes(';')) return { id: 'various', label: 'Various artists', rank: '', unknown: true };
         const letter = letterOf(artist);
         return { id: letter, label: letter, rank: letter, unknown: false };
       }

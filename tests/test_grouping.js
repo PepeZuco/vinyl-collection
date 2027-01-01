@@ -66,7 +66,7 @@ test('a compilation gets a crate of its own, pinned with the unknowns', () => {
   // Sorting by artist already puts compilations last; filing one under
   // whichever performer happens to be listed first would scatter them.
   const b = bucketOf(rec({ artist: 'Duke Ellington; Count Basie' }), 'artist_initial');
-  assert.strictEqual(b.label, 'Multiple artists');
+  assert.strictEqual(b.label, 'Various artists');
   assert.strictEqual(b.unknown, true);
 });
 
