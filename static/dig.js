@@ -24,7 +24,7 @@ const VinylDig = (function () {
   const CARD_MM = 85.6;         // a bank card (ISO/IEC 7810 ID-1), the ruler everyone owns
   const DEFAULT_PX_PER_MM = 96 / 25.4;   // what a CSS inch claims, until the screen is measured
   const STEP = 76;              // how far a finger travels for one flip
-  const BEHIND = 46, AHEAD = 6; // how many sleeves are drawn either side
+  const BEHIND = 32, AHEAD = 6; // how many sleeves are drawn either side
   const PACE = 11;              // flips a second, the most the box moves by itself
   const REACH = 3;              // flips one flick carries on for, at most
   const TILT = 77;              // degrees a tipped sleeve lies at
@@ -70,24 +70,39 @@ const VinylDig = (function () {
              width: Math.min(w, size / .8) };
   }
 
+  /* How much thicker than a single sleeve one holding n discs is, seen edge on,
+   * as a share of its side: a 315 mm sleeve gains some 3.5 mm with each disc. */
+  function thickness(n) {
+    n = Math.min(4, Math.max(1, Math.round(Number(n)) || 1));
+    return n === 1 ? 0 : n * .0115;
+  }
+
   /* How high each sleeve behind the front one peeks out, from p outward.
    *
    * Gaps close with distance, and a crate's plate adds a little of its own. A
    * gap opens in step with its sleeve arriving, so nothing jumps between two
-   * stops; the total is then squeezed into the room there is. */
-  function stack(p, n, isStart, room) {
+   * stops; the total is then squeezed into the room there is.
+   *
+   * `thick(i)` is the height of sleeve i's top edge. What stands behind a thick
+   * sleeve is pushed back by it, and what was tipped before it is pushed down.
+   * `squash` is how much of an edge is left to see at that depth. */
+  function stack(p, n, isStart, room, thick) {
+    thick = thick || (() => 0);
     const out = [], base = Math.ceil(p);
     const squeeze = raw => room * (1 - Math.exp(-raw / room));
-    let raw = 0;
+    let raw = 0, down = 0;
+    const first = Math.max(0, Math.floor(p) - AHEAD);
+    for (let i = first; i < p; i++) down += thick(i) * Math.min(1, p - i);
     for (let i = Math.max(0, Math.floor(p) - AHEAD); i <= Math.min(n - 1, base + BEHIND); i++) {
       const x = i - p, plate = isStart(i);
-      const row = { i, x, up: 0 };
+      const row = { i, x, up: 0, squash: 1, down: 0 };
+      if (x < 0) { row.down = down; down -= thick(i) * Math.min(1, -x); }
       // The plate stands directly behind the sleeve before it.
       if (plate) row.plate = { x: x - 1, up: x - 1 >= 0 ? squeeze(raw) : 0 };
       if (i >= base) {
-        raw += (14 * Math.exp(-Math.max(0, x - 1) / 10) + 3 + (plate ? 11 : 0)) * Math.min(1, x);
+        raw += (14 * Math.exp(-Math.max(0, x - 1) / 10) + 3 + (plate ? 11 : 0) + (i ? thick(i - 1) : 0)) * Math.min(1, x);
       }
-      if (x >= 0) row.up = squeeze(raw);
+      if (x >= 0) { row.up = squeeze(raw); row.squash = Math.exp(-raw / room); }
       out.push(row);
     }
     return out;
@@ -178,6 +193,7 @@ const VinylDig = (function () {
     let box = boxFor({ w: 0, h: 0, top: 0, lip: 0 }), W = 0, H = 0;
     let p = 0, front = -1, outId = null, real = false, pxPerMm = null, flipped = false;
     let goal = null, v = 0, pace = PACE, raf = 0, clock = 0;   // the move under way, if any
+    let edges = [];              // how thick each sleeve of the list is
     let moving = [];             // sleeves still changing places after a new order
     const nodes = new Map();     // record id -> its sleeve, only for what is near
 
@@ -186,9 +202,10 @@ const VinylDig = (function () {
       if (n) return n;
       const s = o.sleeve(r);
       const el = document.createElement('button');
-      el.type = 'button'; el.className = 'dig-rec'; el.tabIndex = -1; el.dataset.digId = r.id;
+      el.type = 'button'; el.className = 'dig-rec' + (s.discs > 1 ? ' d' + Math.min(4, s.discs) : ''); el.tabIndex = -1; el.dataset.digId = r.id;
       el.setAttribute('aria-label', s.title + ' by ' + s.sub);
-      n = { el, key: JSON.stringify(s), cover: s.cover, blur: s.blur, side: real && s.inches ? s.inches / 12 : 1, img: null };
+      n = { el, key: JSON.stringify(s), cover: s.cover, blur: s.blur, side: real && s.inches ? s.inches / 12 : 1,
+            thick: thickness(s.discs), discs: Math.min(4, s.discs || 1), img: null };
       if (!s.cover) blank(n, s);
       bin.append(el);
       nodes.set(r.id, n);
@@ -251,16 +268,18 @@ const VinylDig = (function () {
       if (!was) written.set(el, was = {});
       if (was[k] === v) return;
       was[k] = v;
-      if (k === '--dim') el.style.setProperty(k, v); else el.style[k] = v;
+      if (k[0] === '-') el.style.setProperty(k, v); else el.style[k] = v;
     }
 
-    function put(el, x, up, z, side) {
+    function put(el, x, up, z, side, down, covered) {
       const s = box.size * side, at = pose(x, up, box, s);
+      at.y += down || 0;
       const left = (box.width - s) / 2;
       set(el, 'width', s + 'px');
-      // Far back only a top edge shows, so only that much is kept as a picture.
-      // Not at real size, where a single in front leaves more of it in view.
-      set(el, 'height', (x > 6 && !real ? s * .3 : s) + 'px');
+      // Behind another full sleeve only a top edge shows, so only that much is
+      // kept as a picture. Whole ones at real size are more than a graphics card
+      // will hold, and it starts dropping pieces of the page.
+      set(el, 'height', (covered ? Math.min(s, box.room + 60) : s) + 'px');
       set(el, 'transformOrigin', at.tilt ? '50% 100%' : '50% 0');
       set(el, 'transform', `translate(${left}px,${at.y}px) ` +
         (at.tilt ? `perspective(${box.size * 5.4}px) rotateX(${-at.tilt}deg)` : `scale(${at.scale})`));
@@ -271,19 +290,31 @@ const VinylDig = (function () {
       set(el, 'visibility', 'visible');
     }
 
+    const edge = i => (list[i] ? edges[i] : 0) * box.size;
+    const rows = () => stack(p, list.length, i => starts.has(i), box.room, edge);
+
     function draw() {
       if (!list.length) return;
       const near = new Set();
       const plated = new Set();
-      stack(p, list.length, i => starts.has(i), box.room).forEach(row => {
+      let covered = false;             // a full-size sleeve stands in front by now
+      rows().forEach(row => {
         const r = list[row.i], n = sleeveNode(r), z = 3 * (list.length - row.i);
         near.add(r.id);
         if (row.plate) {
           const plate = plates[starts.get(row.i)];
           plated.add(plate);
-          put(plate, row.plate.x, row.plate.up, z + 1, 1);
+          put(plate, row.plate.x, row.plate.up, z + 1, 1, 0, covered);
         }
-        put(n.el, row.x, row.up, z, n.side);
+        put(n.el, row.x, row.up, z, n.side, row.down, covered);
+        if (row.x > 1 && n.side === 1) covered = true;
+        // The edge is drawn lying in the plane of the cover, so once the sleeve
+        // is tipped it takes more of it to look nearly as thick.
+        if (n.thick) {
+          const t = pose(row.x, row.up, box, box.size).tilt * Math.PI / 180;
+          const e = n.thick * box.size * row.squash / Math.max(.45, Math.cos(t)) / n.discs;
+          set(n.el, '--e', Math.max(1, Math.round(e * 2) / 2) + 'px');
+        }
         n.el.classList.toggle('out', r.id === outId);
         // Everything drawn gets its cover, which is many flips before it faces
         // you. Only a long hop between crates passes too fast to ask for them.
@@ -395,7 +426,7 @@ const VinylDig = (function () {
         if (old) { if (old.at !== to) run(el, [{ transform: old.at }, { transform: to }], x); return; }
         run(el, [{ transform: `translate(${away}px,0px) ${to}` }, { transform: `translate(0px,0px) ${to}` }], x);
       };
-      stack(p, list.length, i => starts.has(i), box.room).forEach(row => {
+      rows().forEach(row => {
         if (row.x > 22) return;             // lost in the dark anyway
         arrive(nodes.get(list[row.i].id).el, row.x);
         if (row.plate) arrive(plates[starts.get(row.i)], row.plate.x);
@@ -420,6 +451,7 @@ const VinylDig = (function () {
         plates.forEach((el, k) => { if (el.style.visibility === 'visible') was.set(el, { at: el.style.transform, x: crates[k].at - 1 - p }); });
       }
       list = next;
+      edges = list.map(r => { const s = o.sleeve(r); return thickness(s.discs) * (real && s.inches ? s.inches / 12 : 1); });
       crates = groups ? cratesFrom(groups) : [];
       starts = new Map(crates.map((c, k) => [c.at, k]));
       // a sleeve that still says the same is kept, picture and all
@@ -551,6 +583,7 @@ const VinylDig = (function () {
         const plate = starts.has(front) ? plates[starts.get(front)] : null;
         const tops = [q('.dig-lip'), before && before.el, plate].filter(Boolean)
           .map(el => el.getBoundingClientRect().top);
+        if (before) tops[1] -= edge(front - 1);
         return { y: Math.min(...tops), tab: plate ? plate.firstChild.getBoundingClientRect() : null };
       },
       nodeOf: id => (nodes.get(id) || {}).el || null,
@@ -562,7 +595,7 @@ const VinylDig = (function () {
     };
   }
 
-  return { SLEEVE_MM, CARD_MM, DEFAULT_PX_PER_MM, STEP, AHEAD, PACE, REACH, cleanScale, boxFor, rest, glide, stack, pose,
+  return { SLEEVE_MM, CARD_MM, DEFAULT_PX_PER_MM, STEP, AHEAD, PACE, REACH, cleanScale, boxFor, thickness, rest, glide, stack, pose,
            crateAt, cratesFrom, mount };
 })();
 

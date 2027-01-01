@@ -2742,6 +2742,11 @@ body.dig-mode .bar{margin:10px 0 0}
 .dig-rec,.dig-plate{position:absolute;left:0;top:0;will-change:transform;backface-visibility:hidden}
 .dig .dig-rec{display:block;overflow:hidden;background:#2b2724;border-radius:2px;
   box-shadow:0 -3px 9px #0009,inset 0 1px #ffffff59}
+/* A double, triple or quadruple is thicker, as on the shelf: its top edge shows
+   one band of card for each disc inside. --e is the height of a band. */
+:is(.dig .dig-rec,.dig-cover).d2{box-shadow:0 calc(var(--e) * -1 + 1px) 0 #b5ad9d,0 calc(var(--e) * -1) 0 #4d473f,0 calc(var(--e) * -2 + 1px) 0 #b5ad9d,0 calc(var(--e) * -2) 0 #4d473f,0 -6px 10px #0009}
+:is(.dig .dig-rec,.dig-cover).d3{box-shadow:0 calc(var(--e) * -1 + 1px) 0 #b5ad9d,0 calc(var(--e) * -1) 0 #4d473f,0 calc(var(--e) * -2 + 1px) 0 #b5ad9d,0 calc(var(--e) * -2) 0 #4d473f,0 calc(var(--e) * -3 + 1px) 0 #b5ad9d,0 calc(var(--e) * -3) 0 #4d473f,0 -6px 10px #0009}
+:is(.dig .dig-rec,.dig-cover).d4{box-shadow:0 calc(var(--e) * -1 + 1px) 0 #b5ad9d,0 calc(var(--e) * -1) 0 #4d473f,0 calc(var(--e) * -2 + 1px) 0 #b5ad9d,0 calc(var(--e) * -2) 0 #4d473f,0 calc(var(--e) * -3 + 1px) 0 #b5ad9d,0 calc(var(--e) * -3) 0 #4d473f,0 calc(var(--e) * -4 + 1px) 0 #b5ad9d,0 calc(var(--e) * -4) 0 #4d473f,0 -6px 10px #0009}
 .dig-rec img{position:absolute;left:0;top:0;width:100%;aspect-ratio:1;object-fit:cover;pointer-events:none}
 .dig-rec img.late{animation:dig-late .25s}
 @keyframes dig-late{from{opacity:0}}
@@ -2829,16 +2834,29 @@ body.dig-mode .bar{margin:10px 0 0}
 .dig-sheet-bar .back{color:var(--accent)}
 .dig-hold{position:relative;width:min(64%,38vh);aspect-ratio:1;touch-action:none;cursor:grab;transform-origin:0 0;will-change:transform}
 .dig-cover{position:absolute;inset:0;border-radius:2px;overflow:hidden;box-shadow:0 -3px 9px #0009;transition:box-shadow .25s}
-.dig-sheet.play .dig-cover{box-shadow:0 14px 40px #0009}
+.dig-sheet.play .dig-cover:not(.d2,.d3,.d4){box-shadow:0 14px 40px #0009}
 .dig-cover img{width:100%;height:100%;object-fit:cover;display:block;pointer-events:none}
-.dig-disc{position:absolute;inset:2%;will-change:transform;transition:transform .55s cubic-bezier(.2,.8,.3,1);container-type:inline-size}
+.dig-disc{position:absolute;inset:2%;container-type:inline-size}
+/* every disc of a set comes out, each a little further than the one before it */
+.dig-platter{position:absolute;inset:0;will-change:transform;transition:transform .55s cubic-bezier(.2,.8,.3,1)}
 .dig-disc .disc{--d:100cqw;will-change:transform}
-.dig-sheet.play .dig-disc{transform:translateX(48%)}
+.dig-sheet.play .dig-platter{transform:translateX(calc(48% + var(--out)))}
 .dig-sheet.play .dig-disc .disc{animation:idle-spin 4s linear infinite}
 .dig-sheet.play .dig-sheet-bar{opacity:1}
 .dig-info{opacity:0;transform:translateY(16px);transition:.3s;margin-top:22px}
 .dig-sheet.play .dig-info{opacity:1;transform:none}
 .dig-info .dm-tab{min-height:44px;font-size:12px}
+.dig-info .dm-tab.on:hover{color:var(--accent)}
+/* The three parts of a record run on below one another; the tabs go to them and
+   stay at the top of the screen, with the way back to the box beside them. */
+.dig-info .dm-tabs{position:sticky;z-index:3;top:var(--clear-top);margin:12px -20px 0;padding:0 20px;background:var(--bg)}
+.dig-info .dm-tabs.stuck::before{content:"";position:absolute;left:0;right:0;bottom:100%;height:var(--clear-top);background:var(--bg)}
+.dig-info .dig-down{display:none;width:44px;border:0;background:none;color:var(--accent);font-size:19px;margin-left:auto;cursor:pointer}
+.dig-info .dm-tabs.stuck .dig-down{display:block}
+.dig-sec{padding:4px 0 28px}
+.dig-sec+.dig-sec{border-top:1px solid var(--border);padding-top:20px}
+.dig-sec>h3{margin:0 0 12px;font-size:17px;font-weight:700}
+.dig-sec:last-child{min-height:calc(100dvh - var(--clear-top) - 46px)}
 @media(min-width:900px){
   .dig-sheet-in{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:56px;align-items:start;padding-top:84px}
   .dig-hold{position:sticky;top:84px;width:min(66%,66vh)}
@@ -2853,7 +2871,7 @@ body.dig-mode .bar{margin:10px 0 0}
   .dig-more span{display:none}
 }
 @media(prefers-reduced-motion:reduce){
-  .dig-disc,.dig-info,.dig-hint{transition:none}
+  .dig-platter,.dig-info,.dig-hint{transition:none}
   .dig-sheet.play .dig-disc .disc{animation:none}
 }
 
@@ -6075,7 +6093,7 @@ function syncDigTop() {
 
 function digSleeve(r) {
   return { id: r.id, title: r.album_name || 'untitled', sub: artistDisplay(r) || 'unknown', year: r.year,
-           cover: r.cover_url, hue: genreColor(r.genre), inches: Number(r.size) || 12,
+           cover: r.cover_url, hue: genreColor(r.genre), inches: Number(r.size) || 12, discs: Math.max(1, Number(r.disc_count) || 1),
            blur: !!r.censored && !revealedCovers.has(r.id) };
 }
 
@@ -6204,6 +6222,7 @@ function digSheetEl() {
     <div class="dig-hold"><div class="dig-disc"></div><div class="dig-cover"></div></div>
     <div class="dig-info"></div></div>`;
   document.body.append(el);
+  el.addEventListener('scroll', () => digMarkTab(), { passive: true });
   const hold = el.querySelector('.dig-hold');
   let from = null;
   hold.addEventListener('pointerdown', e => { from = e.target.closest('button') ? null : e.clientY; });
@@ -6214,11 +6233,15 @@ function digSheetEl() {
 function digFill(r) {
   const el = digSheetEl(), top = el.scrollTop;
   const sleeve = digSleeve(r);
-  const key = [r.id, r.cover_url, sleeve.blur, r.vinyl_color, r.label_color].join('|');
+  const key = [r.id, r.cover_url, sleeve.blur, sleeve.discs, r.vinyl_color, r.label_color].join('|');
   if (el.dataset.key !== key) {          // logging a play must not blink the cover
     el.dataset.key = key;
-    el.querySelector('.dig-disc').innerHTML = `<span class="disc" style="${discStyle(r)}"></span>`;
+    const n = Math.min(4, sleeve.discs);
+    el.querySelector('.dig-disc').innerHTML = Array.from({ length: n }, (_, i) =>
+      `<span class="dig-platter" style="--out:${(i * Math.min(6, 12 / n)).toFixed(1)}%"><span class="disc" style="${discStyle(r, '', i)}"></span></span>`)
+      .reverse().join('');
     const cover = el.querySelector('.dig-cover');
+    cover.className = 'dig-cover' + (n > 1 ? ' d' + n : '');
     cover.style.backgroundColor = sleeve.hue;
     cover.innerHTML = `<span class="dig-blank"><b>${esc(sleeve.title)}</b>${esc(sleeve.sub)}</span>` +
       (r.cover_url ? `<div style="position:absolute;inset:0">${censorWrap(r, `<img src="${r.cover_url}" alt="" draggable="false">`)}</div>` : '');
@@ -6226,19 +6249,43 @@ function digFill(r) {
   const BODY = { info: dmInfoTabHTML, tracks: dmTracksTabHTML, timeline: dmTimelineTabHTML };
   el.querySelector('.dig-info').innerHTML = dmHeaderHTML(r, 'dig') +
     `<div class="dm-tabs" role="tablist">${Object.keys(DIG_TABS).map(t =>
-      `<button type="button" role="tab" class="dm-tab${t === digTab ? ' on' : ''}" aria-selected="${t === digTab}" onclick="digShowTab('${t}')">${DIG_TABS[t]}</button>`).join('')}</div>` +
-    `<div role="tabpanel">${BODY[digTab](r)}</div>`;
+      `<button type="button" role="tab" class="dm-tab" data-dig-tab="${t}" aria-controls="digSec-${t}" onclick="digShowTab('${t}')">${DIG_TABS[t]}</button>`).join('')}
+      <button type="button" class="dig-down" onclick="digPutBack()" aria-label="put back"><i class="ti ti-arrow-down"></i></button></div>` +
+    Object.keys(DIG_TABS).map(t => `<section class="dig-sec" id="digSec-${t}">${t === 'info' ? '' : `<h3>${DIG_TABS[t]}</h3>`}${BODY[t](r)}</section>`).join('');
+  const hold = el.querySelector('.dig-hold');
+  hold.style.setProperty('--e', Math.max(1, hold.offsetWidth * .0115) + 'px');
   el.querySelector('#digEdit').hidden = !authed;
   el.querySelector('#digPrev').disabled = !digBox.neighbour(-1);
   el.querySelector('#digNext').disabled = !digBox.neighbour(1);
   el.scrollTop = top;
+  digMarkTab();
 }
 
-function digShowTab(tab) {
-  if (!DIG_TABS[tab]) return;
-  digTab = tab;
-  const r = records.find(x => x.id === digHeld);
-  if (r) digFill(r);
+/* Brings a section to just under the tabs. All three are always there, so this
+ * is only a place to scroll to. */
+function digShowTab(tab, at_once) {
+  const el = digSheetEl(), sec = document.getElementById('digSec-' + tab);
+  if (!sec) return;
+  const tabs = el.querySelector('.dm-tabs');
+  const under = (parseFloat(getComputedStyle(tabs).top) || 0) + tabs.offsetHeight;
+  const top = el.scrollTop + sec.getBoundingClientRect().top - el.getBoundingClientRect().top - under + 1;
+  if (at_once || digCalm()) el.scrollTop = top; else el.scrollTo({ top, behavior: 'smooth' });
+  digMarkTab(tab);
+}
+
+/* Lights the tab of the section being read: the last one to have reached the
+ * tabs, or `tab` when one was just picked. */
+function digMarkTab(tab) {
+  const el = digSheetEl(), tabs = el.querySelector('.dm-tabs');
+  if (!tabs) return;
+  const line = tabs.getBoundingClientRect().bottom;
+  tabs.classList.toggle('stuck', el.scrollTop > 0 && tabs.getBoundingClientRect().top <= (parseFloat(getComputedStyle(tabs).top) || 0) + 1);
+  digTab = tab || Object.keys(DIG_TABS).filter(t =>
+    document.getElementById('digSec-' + t).getBoundingClientRect().top <= line + 24).pop() || 'info';
+  tabs.querySelectorAll('[data-dig-tab]').forEach(b => {
+    b.classList.toggle('on', b.dataset.digTab === digTab);
+    b.setAttribute('aria-selected', String(b.dataset.digTab === digTab));
+  });
 }
 
 /* The flight between the box and the page: up out of the box, then over, as one
@@ -6277,12 +6324,17 @@ function digClip(on) {
 }
 
 function digPull(r, focus) {
-  if (focus) digTab = 'timeline';
   const fresh = !digSheetOpen();
   const inBox = digBox.show(r.id);
   digHeld = r.id;
   const el = digSheetEl();
-  if (!fresh) { digBox.hold(r.id); digFill(r); return; }
+  if (!fresh) {
+    // the next record opens at the part that was being read
+    const part = focus ? 'timeline' : digTab;
+    digBox.hold(r.id); digFill(r);
+    if (part !== 'info') digShowTab(part, true);
+    return;
+  }
   el.scrollTop = 0;
   digFill(r);
   el.classList.add('on');
@@ -6295,6 +6347,7 @@ function digPull(r, focus) {
     if (digHeld === null) return;
     digClip(false);
     el.classList.add('play');
+    if (focus) digShowTab('timeline');
     el.querySelector('.back').focus({ preventScroll: true });
   };
   if (!path) { settled(); return; }

@@ -3833,3 +3833,24 @@ test('an empty box brings its filters back into reach', async () => {
   const { doc } = await boot('#q=zzzzqqqq', true);
   assert.ok(doc.body.classList.contains('dig-bar'));
 });
+
+test('a pulled record has all three parts at once, in order, under their tabs', async () => {
+  const { win, doc } = await boot('#view=dig&rec=1');
+  const parts = [...doc.querySelectorAll('#digSheet .dig-sec')].map(s => s.id);
+  assert.deepStrictEqual(parts, ['digSec-info', 'digSec-tracks', 'digSec-timeline']);
+  assert.match($(doc, '#digSec-tracks').textContent, /Chasing Pavements/);
+  assert.ok($(doc, '#digSec-timeline').querySelectorAll('.dm-hist-entry').length > 0);
+  press(win, $(doc, '[data-dig-tab="tracks"]'));
+  assert.ok($(doc, '[data-dig-tab="tracks"]').classList.contains('on'));
+  assert.strictEqual(count(doc, '#digSheet .dig-sec'), 3);
+});
+
+test('a set of discs is a thicker sleeve, and every disc of it comes out', async () => {
+  const { win, doc, read } = await boot('#view=dig');
+  read('records.find(r => r.id === 1).disc_count = 3');
+  win.render();
+  win.openDetail(1);
+  assert.ok($(doc, '.dig-rec[data-dig-id="1"]').classList.contains('d3'));
+  assert.ok($(doc, '#digSheet .dig-cover').classList.contains('d3'));
+  assert.strictEqual(count(doc, '#digSheet .dig-platter'), 3);
+});

@@ -137,3 +137,30 @@ test('a flick stops at the ends of the box', () => {
   assert.strictEqual(D.rest(28, 40, 30), 29);
   assert.strictEqual(D.rest(0, 40, 1), 0);
 });
+
+// ── sets of more than one disc ──────────────────────────────────────────────
+
+test('a sleeve is thicker with each disc in it, up to four', () => {
+  const t = [1, 2, 3, 4].map(D.thickness);
+  assert.strictEqual(t[0], 0);
+  assert.ok(t[1] > 0 && t[2] > t[1] && t[3] > t[2]);
+  assert.strictEqual(D.thickness(9), t[3]);
+  ['', null, undefined, 'x', -2].forEach(v => assert.strictEqual(D.thickness(v), 0));
+});
+
+test('a thick sleeve makes room for itself before and behind, without a jump', () => {
+  const thick = i => i === 5 ? 12 : 0;
+  const plain = D.stack(5, 40, none, 120), fat = D.stack(5, 40, none, 120, thick);
+  const at = (rows, i) => rows.find(r => r.i === i);
+  assert.strictEqual(at(fat, 5).up, at(plain, 5).up, 'the facing sleeve itself stays put');
+  assert.ok(at(fat, 6).up > at(plain, 6).up + 8);
+  assert.ok(at(D.stack(6, 40, none, 120, thick), 4).down >= 12);
+  [5, 6].forEach(k => {
+    const a = D.stack(k - 1e-6, 40, none, 120, thick), b = D.stack(k + 1e-6, 40, none, 120, thick);
+    b.forEach(r => {
+      const was = at(a, r.i);
+      if (!was || r.i > k + 30) return;
+      assert.ok(Math.abs(r.up - was.up) < .05 && Math.abs(r.down - was.down) < .05, `sleeve ${r.i} jumped at ${k}`);
+    });
+  });
+});
