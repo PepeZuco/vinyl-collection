@@ -42,7 +42,7 @@ const VinylUrlState = (function () {
    * model so a hash can never reach a dimension the bar does not offer — and
    * pinned to that model by a test, because two lists that must agree will
    * otherwise drift and quietly drop a filter from a link. */
-  const FACET_IDS = ['genre', 'condition', 'decade', 'country', 'store', 'cleaning', 'played'];
+  const FACET_IDS = ['genre', 'condition', 'decade', 'country', 'store', 'cleaning', 'played', 'tracks'];
 
   const FACET_PREFIX = 'f.';
 

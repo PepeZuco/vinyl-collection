@@ -245,6 +245,14 @@ test('the saved views sit on the bar with the count each would show', async () =
   assert.strictEqual(cleaning.querySelector('.view-n').textContent.trim(), String(expected));
 });
 
+test('the tracks filter narrows the shelf and names itself in words', async () => {
+  const { doc } = await boot('#f.tracks=without');
+  const named = r => { try { return JSON.parse(r.tracks || '[]').some(t => t.title); } catch (e) { return false; } };
+  assert.strictEqual(count(doc, '#recordsContainer .vcard'),
+    RECORDS.filter(r => r.have_it && !named(r)).length);
+  assert.match($(doc, '#filterChips [data-facet-btn="tracks"]').textContent, /Without tracks/);
+});
+
 test('the toggle moves the shelf to the wishlist and marks which side is on', async () => {
   const { win, doc, read } = await boot();
   // Re-queried every time: choosing a side re-renders the whole bar.

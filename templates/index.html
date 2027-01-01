@@ -13165,6 +13165,7 @@ const PLAYED_LABELS = {
   recent: 'In the last 30 days', months: 'In the last 6 months',
   stale:  'Over 6 months ago',   never:  'Never played',
 };
+const TRACKS_LABELS = { with: 'With tracks', without: 'Without tracks' };
 
 /* And what they wear beside the words: an icon per facet for the sheet's
  * headings, and per value an icon and, where it has one, a colour. Condition
@@ -13173,12 +13174,14 @@ const PLAYED_LABELS = {
 const FACET_ICONS = {
   genre: 'ti-music', condition: 'ti-disc', decade: 'ti-calendar', country: 'ti-world',
   store: 'ti-building-store', cleaning: 'ti-sparkles', played: 'ti-player-play',
+  tracks: 'ti-playlist',
 };
 const VALUE_LOOKS = {
   condition: { new: ['ti-star', '#E0A529'], used: ['ti-recycle', '#4AA3C4'], '': ['ti-help-circle'] },
   cleaning:  { cleaned: ['ti-sparkles', '#2FB673'], never: ['ti-spray', '#C98A3A'] },
   played:    { recent: ['ti-flame', '#F08A2E'], months: ['ti-clock', '#D9A62E'],
                stale: ['ti-hourglass-low', '#8E9BB0'], never: ['ti-zzz'] },
+  tracks:    { with: ['ti-playlist', '#2FB673'], without: ['ti-playlist-x', '#C98A3A'] },
 };
 
 /* { lead: html before the name, hue: a colour or null, paint: tint it unticked } */
@@ -13303,6 +13306,7 @@ function facetValueLabel(facetId, value) {
   if (facetId === 'condition') return CONDITION_LABELS[value] || 'Unknown';
   if (facetId === 'cleaning')  return CLEANING_LABELS[value] || value;
   if (facetId === 'played')    return PLAYED_LABELS[value] || value;
+  if (facetId === 'tracks')    return TRACKS_LABELS[value] || value;
   if (facetId === 'country')   return value ? countryNameOf(value) : 'No country';
   if (!value) {
     return { genre: 'No genre', decade: 'No year', store: 'Not recorded' }[facetId] || 'Not set';

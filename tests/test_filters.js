@@ -306,9 +306,21 @@ test('without a date to measure against, every record reads as never played', ()
   assert.strictEqual(matches(r, withFacet('played', ['never']), deps), true);
 });
 
-test('played joins the registry, after cleaning', () => {
+test('tracks splits records with a tracklist from those without', () => {
+  const full = rec({ tracks: JSON.stringify([{ side: 'A', title: 'Azul da Cor do Mar' }]) });
+  // Missing, empty, unparseable, not a list, and rows naming no song.
+  const bare = [undefined, '', '[]', 'not json', '{}', '[null]', '[{"side":"A","title":" "}]']
+    .map(tracks => rec({ tracks }));
+  const all = [full, ...bare];
+  const ids = values => filterRecords(all, withFacet('tracks', values), deps).map(r => r.id);
+  assert.deepStrictEqual(ids(['with']), [full.id]);
+  assert.deepStrictEqual(ids(['without']), bare.map(r => r.id));
+  assert.strictEqual(ids(['with', 'without']).length, all.length);
+});
+
+test('the registry keeps its order, played then tracks last', () => {
   assert.deepStrictEqual(FACETS.map(f => f.id),
-    ['genre', 'condition', 'decade', 'country', 'store', 'cleaning', 'played']);
+    ['genre', 'condition', 'decade', 'country', 'store', 'cleaning', 'played', 'tracks']);
 });
 
 // ── searching by song ───────────────────────────────────────────────────────

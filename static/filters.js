@@ -62,6 +62,17 @@ const VinylFilters = (function (grouping) {
     }
   }
 
+  /* A tracklist counts once it names a song: blank rows are not one. */
+  function hasTracks(r) {
+    try {
+      const parsed = JSON.parse(r.tracks || '[]');
+      return Array.isArray(parsed) &&
+        parsed.some(t => t && typeof t.title === 'string' && t.title.trim());
+    } catch (e) {
+      return false;
+    }
+  }
+
   /* The dimensions the bar can narrow by, in the order chips appear.
    *
    * `valueOf` returns the single bucket a record falls in — '' for "not set",
@@ -94,6 +105,7 @@ const VinylFilters = (function (grouping) {
         if (age <= STALE_DAYS) return 'months';
         return 'stale';
       } },
+    { id: 'tracks',    label: 'Tracks',    valueOf: r => (hasTracks(r) ? 'with' : 'without') },
   ];
 
   function facetById(id) {
