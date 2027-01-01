@@ -78,15 +78,22 @@ def test_the_record_sheets_top_bar_clears_the_status_bar(page):
 
 
 def test_the_tab_bar_grows_by_the_inset_rather_than_spending_it(page):
-    """The height must ADD the inset. A bare `height:58px` beside a
-    padding-bottom of the same inset is the original bug, not a fix."""
-    assert "height:calc(58px + env(safe-area-inset-bottom,0px))" in page, (
+    """The height must ADD the clearance. A bare `height:58px` beside a
+    padding-bottom of the same clearance is the original bug, not a fix. The
+    clearance is half the inset: the indicator is drawn in the lowest 13px of
+    the 34 it claims, and the whole of it left an empty strip under the tabs."""
+    assert (
+        "--tabbar-pad:calc(env(safe-area-inset-bottom,0px) * .5);"
+        "--tabbar-h:calc(58px + var(--tabbar-pad))"
+    ) in page, (
         "the mobile tab bar is back to a fixed height — with box-sizing:border-box "
         "its bottom inset is subtracted from the bar instead of added to it, "
         "squashing the icons and labels"
     )
     tabbar = re.search(r"\.mobile-tabbar\{[^}]*\}", page, re.S)
     assert tabbar, "could not find the .mobile-tabbar rule at all"
+    assert "height:var(--tabbar-h);" in tabbar.group(0)
+    assert "padding-bottom:var(--tabbar-pad);" in tabbar.group(0)
     assert "height:58px;" not in tabbar.group(0), (
         "a fixed 58px height is still present in the .mobile-tabbar rule"
     )
@@ -120,3 +127,12 @@ def test_centred_overlays_have_an_inset_floor(page):
         ".overlay lost its safe-area floor — a tall centred dialog can render "
         "its own header under the status bar"
     )
+
+
+def test_dig_keeps_its_controls_below_the_blur_under_the_clock(page):
+    """iOS blurs what is under the status bar and some 40px past it, so the
+    plain inset is not enough for anything fixed there: the crate buttons stood
+    clear of the clock and were still smeared."""
+    assert "--clear-top:calc(env(safe-area-inset-top,0px) * 1.6)" in page
+    assert ".dig{--pad:var(--dig-pad,var(--clear-top))" in page
+    assert ".dig-sheet-bar{position:absolute;z-index:4;left:12px;right:12px;top:calc(8px + var(--clear-top))" in page
