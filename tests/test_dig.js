@@ -94,3 +94,46 @@ test('the last tipped sleeve slides out behind the lip before it is dropped', ()
     for (let t = 1; t <= D.AHEAD; t += .25) assert.ok(top(-t - .25) > top(-t), 'it stood still');
   });
 });
+
+// ── how it moves ────────────────────────────────────────────────────────────
+
+const run = (from, v, to) => {
+  let at = { p: from, v }, frames = 0, top = 0;
+  const seen = [from];
+  while (at.p !== to && frames++ < 2000) {
+    at = D.glide(at.p, at.v, to, 1 / 60, D.PACE);
+    top = Math.max(top, Math.abs(at.v)); seen.push(at.p);
+  }
+  return { frames, top, seen };
+};
+
+test('however hard it is flicked, it goes no further and no faster', () => {
+  assert.strictEqual(D.rest(50, 20, 400), D.rest(50, 500, 400));
+  assert.ok(D.rest(50, 500, 400) - 50 <= D.REACH);
+  assert.ok(run(50, D.PACE, 54).top <= D.PACE + 1e-9);
+});
+
+test('a flick after many others is the same as the first', () => {
+  const first = D.rest(10, 25, 400) - 10;
+  for (let p = 10, i = 0; i < 20; i++) {
+    const next = D.rest(p, 25, 400);
+    assert.strictEqual(next - p, first);
+    p = next;
+  }
+});
+
+test('a move arrives exactly, without overshooting or turning back', () => {
+  [[10, 0, 11], [10, 0, 9], [3.4, 11, 7], [3.4, -11, 1], [5.2, 9, 5]].forEach(([a, v, b]) => {
+    const m = run(a, v, b);
+    assert.strictEqual(m.seen[m.seen.length - 1], b);
+    assert.ok(m.frames < 70, `${a} to ${b} took ${m.frames} frames`);
+  });
+  const up = run(10, 0, 14).seen;
+  for (let i = 1; i < up.length; i++) assert.ok(up[i] >= up[i - 1]);
+});
+
+test('a flick stops at the ends of the box', () => {
+  assert.strictEqual(D.rest(1, -40, 30), 0);
+  assert.strictEqual(D.rest(28, 40, 30), 29);
+  assert.strictEqual(D.rest(0, 40, 1), 0);
+});

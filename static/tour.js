@@ -56,7 +56,7 @@ const VinylTour = (function () {
     },
     {
       id: 'record', tab: 'collection',
-      target: '#recordsContainer .vcard, #recordsContainer .list-row',
+      target: '#recordsContainer .vcard, #recordsContainer .list-row, #recordsContainer .dig-bin',
       title: 'Open a record',
       text: 'Every record opens to its tracklist, Pepe’s and Jenni’s ratings, notes and the ' +
         'history of when it was bought, cleaned and played.',

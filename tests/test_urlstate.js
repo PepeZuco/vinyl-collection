@@ -68,7 +68,7 @@ test('the arrange controls are carried', () => {
 
 test('a link can open the collection as a box', () => {
   assert.strictEqual(decode(encode(state({ view: 'dig' }))).view, 'dig');
-  assert.strictEqual(decode('view=nonsense').view, 'grid');
+  assert.strictEqual(decode('view=nonsense').view, 'dig');
 });
 
 // ── facets ──────────────────────────────────────────────────────────────────

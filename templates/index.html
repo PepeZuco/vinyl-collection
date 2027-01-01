@@ -2713,22 +2713,23 @@ body:not(.is-authed) .bar-views,body:not(.is-authed) #accViews{display:none!impo
 .multi-artist-badge{font-size:10px;opacity:.6;margin-right:4px}
 
 /* ── dig: the collection as a box of sleeves (static/dig.js) ─────────────────
-   The box takes the window from the search bar down to the tab bar, so the
-   title and the summary line step aside. Its scene is the same in both themes,
-   the way a wooden crate is; the record you pull out follows the theme. */
+   The box takes the whole window above the tab bar. The title, search and
+   filters fold away behind one button (body.dig-bar brings them back), and the
+   ways to cut crates stay in view. Its scene is the same in both themes, the
+   way a crate is; the record you pull out follows the theme. */
 body.dig-mode{overflow:hidden}
-body.dig-mode header,body.dig-mode .shelf-summary{display:none}
-body.dig-mode .bar{margin-top:12px}
-.dig{position:fixed;left:0;right:0;top:var(--dig-top,200px);bottom:0;overflow:hidden;color:#e8e8e0;
+body.dig-mode .shelf-summary,body.dig-mode:not(.dig-bar) :is(#siteHeader,#filterBar),
+body.dig-mode #siteHeader .logo-row{display:none}
+body.dig-mode #siteHeader{justify-content:flex-end;padding:calc(10px + env(safe-area-inset-top,0px)) 0 0;margin:0;border:0}
+body.dig-mode .nav-tabs{margin-bottom:0}
+body.dig-mode .bar{margin:10px 0 0}
+.dig{position:fixed;left:0;right:0;top:var(--dig-top,0px);bottom:0;overflow:hidden;color:#e8e8e0;
   background:radial-gradient(120% 60% at 50% 62%,#35271b,#17110d 60%,#0c0a09)}
 .dig button{font-family:var(--font);color:inherit;background:none;border:0;padding:0;cursor:pointer}
 .dig button:focus-visible,.dig-scroll:focus-visible{outline:2px solid #f1c23f;outline-offset:-2px}
-.dig-scroll{position:absolute;inset:0;overflow:hidden auto;scroll-snap-type:y mandatory;scrollbar-width:none;
-  overscroll-behavior:none;outline:0;user-select:none;-webkit-user-select:none}
-.dig-scroll::-webkit-scrollbar{display:none}
-.dig-tall{position:relative}
-.dig-tall .stop{position:absolute;left:0;width:1px;height:1px;scroll-snap-align:start}
-.dig-stage{position:sticky;top:0;overflow:hidden}
+/* touch-action: the box moves itself, see static/dig.js */
+.dig-scroll{position:absolute;inset:0;overflow:hidden;touch-action:none;outline:0;cursor:grab;
+  user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 .dig-box{position:absolute;top:0;bottom:0;left:50%;transform:translateX(-50%)}
 .dig-bin{position:absolute;inset:0;isolation:isolate}
 .dig-rail{position:absolute;inset:0;pointer-events:none;
@@ -2736,9 +2737,11 @@ body.dig-mode .bar{margin-top:12px}
 .dig-rail.l{clip-path:polygon(0 100%,0 62%,15% 9%,18% 9%,8% 100%)}
 .dig-rail.r{clip-path:polygon(100% 100%,100% 62%,85% 9%,82% 9%,92% 100%)}
 .dig-rec,.dig-plate{position:absolute;left:0;top:0;will-change:transform;backface-visibility:hidden}
-.dig .dig-rec{display:block;overflow:hidden;border-radius:2px;
+.dig .dig-rec{display:block;overflow:hidden;background:#2b2724;border-radius:2px;
   box-shadow:0 -3px 9px #0009,inset 0 1px #ffffff59}
 .dig-rec img{position:absolute;left:0;top:0;width:100%;aspect-ratio:1;object-fit:cover;pointer-events:none}
+.dig-rec img.late{animation:dig-late .25s}
+@keyframes dig-late{from{opacity:0}}
 .dig-rec img.blur{filter:blur(18px);transform:scale(1.15)}
 .dig-blank{position:absolute;inset:0;padding:7% 8%;text-align:left;font-size:16px;line-height:1.3;color:#fff;
   background:linear-gradient(#0000004d,#0009)}
@@ -2755,20 +2758,31 @@ body.dig-mode .bar{margin-top:12px}
   padding:0 14px;border-radius:5px 5px 0 0;background:linear-gradient(#323134,#232224);
   box-shadow:0 -3px 7px #0007,inset 0 1px #ffffff3d;color:#f3f0e8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .dig-plate small{font:500 13px var(--font);color:#b9b4aa;margin-left:9px}
-.dig-lip{position:absolute;left:0;right:0;bottom:0;pointer-events:none;box-shadow:0 -14px 26px #000a;
-  background:repeating-linear-gradient(1deg,#0000 0 9px,#3b210f40 9px 10px,#0000 10px 23px,#f0bd8426 23px 24px),linear-gradient(#b07a4a,#8a5a34 12%,#6d4424)}
-.dig-cap{position:absolute;left:0;right:0;bottom:0;max-width:760px;margin:auto;padding:0 20px;display:flex;
-  align-items:center;gap:14px;text-shadow:0 1px 2px #000a}
-.dig-cap>div{flex:1;min-width:0}
+/* the pile sinks into the dark, and the name of the sleeve stands on it */
+.dig-lip{position:absolute;left:0;right:0;bottom:0;pointer-events:none;background:#0c0a09}
+.dig-lip::before{content:"";position:absolute;left:0;right:0;bottom:100%;height:70px;background:linear-gradient(to top,#0c0a09,#0c0a0900)}
+.dig-cap{position:absolute;left:0;right:0;bottom:0;padding:0 24px;display:flex;flex-direction:column;justify-content:center;
+  text-align:center;pointer-events:none}
 .dig-cap b,.dig-cap span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.dig-cap b{font-size:18px;color:#fff}
-.dig-cap span{font-size:15px;color:#f6e7d6}
-.dig .dig-pull{flex:none;height:44px;padding:0 18px;border-radius:5px;background:#17110d;color:#f1c23f;font-size:15px;font-weight:700;text-shadow:none}
+.dig-cap b{font-size:17px;line-height:1.35;color:#fff}
+.dig-cap span{font-size:14px;color:#aaa69c}
 .dig-hint{position:absolute;left:0;right:0;margin:0;text-align:center;font-size:15px;pointer-events:none;transition:opacity .4s}
 .dig-hint span{display:inline-block;background:#17110de6;padding:7px 14px;border-radius:5px}
 .dig-hint.gone{opacity:0}
-.dig-head{position:absolute;top:0;left:0;right:0;display:flex;align-items:center;justify-content:center;
-  padding:4px 8px 16px;background:linear-gradient(#0c0a09 60%,#0c0a0900);pointer-events:none}
+.dig-top{position:absolute;z-index:2;top:0;left:0;right:0;height:52px;display:flex;align-items:center;gap:8px;padding:0 20px;
+  background:#0c0a09}
+.dig .dig-top button{flex:none;height:36px;padding:0 13px;border-radius:5px;font-size:14px;color:#c9c5ba;white-space:nowrap;position:relative}
+.dig .dig-top button::after{content:"";position:absolute;inset:-4px 0}
+.dig .dig-top button:hover{color:#fff}
+.dig .dig-top button[aria-pressed="true"]{background:#f1c23f;color:#17110d;font-weight:700}
+.dig .dig-more{display:flex;align-items:center;gap:7px;box-shadow:inset 0 0 0 1px #ffffff2e}
+.dig-more i{font-size:18px}
+.dig-more b{color:#f1c23f}
+.dig-more[aria-expanded="true"]{background:#ffffff1f}
+.dig-crates{display:flex;gap:2px;overflow:auto hidden;scrollbar-width:none;padding:4px 0}
+.dig-crates::-webkit-scrollbar{display:none}
+.dig-head{position:absolute;top:48px;left:0;right:0;display:flex;align-items:center;justify-content:center;
+  padding:0 8px 14px;background:linear-gradient(#0c0a09 55%,#0c0a0900);pointer-events:none}
 .dig-head button{pointer-events:auto;width:44px;height:44px;flex:none;font-size:20px}
 .dig-head button:disabled{opacity:.25;cursor:default}
 .dig-now{flex:0 1 auto;min-width:190px;margin:0;text-align:center;font-size:19px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -2777,7 +2791,7 @@ body.dig-mode .bar{margin-top:12px}
 /* desktop only: a real sleeve's size, measured against a bank card */
 .dig-size{display:none}
 @media(min-width:761px){
-  .dig-size{position:absolute;right:20px;top:8px;display:flex;align-items:center;gap:4px;font-size:14px}
+  .dig-size{position:absolute;z-index:2;right:20px;top:54px;display:flex;align-items:center;gap:4px;font-size:14px}
   .dig-size button{height:34px;padding:0 12px;border-radius:5px;font-size:14px;color:#c9c5ba}
   .dig-size button[aria-pressed="true"]{background:#f1c23f;color:#17110d;font-weight:700}
   .dig-size button:hover:not([aria-pressed="true"]){color:#fff}
@@ -2786,7 +2800,7 @@ body.dig-mode .bar{margin-top:12px}
   .dig-head{justify-content:flex-start;padding-left:56px}
   .dig-now{min-width:0;max-width:calc(100% - 470px)}
 }
-.dig-ruler{position:absolute;z-index:3;right:20px;top:52px;padding:18px 20px 20px;border-radius:6px;background:#17110d;
+.dig-ruler{position:absolute;z-index:3;right:20px;top:98px;padding:18px 20px 20px;border-radius:6px;background:#17110d;
   box-shadow:0 14px 44px #000c,inset 0 0 0 1px #ffffff24;font-size:15px;line-height:1.45}
 .dig-ruler[hidden]{display:none}
 .dig-ruler p{margin:0 0 14px;max-width:400px}
@@ -2828,10 +2842,12 @@ body.dig-mode .bar{margin-top:12px}
   .dig-info{margin-top:0}
 }
 @media(max-width:760px){
-  body.dig-mode .bar{margin-top:calc(8px + env(safe-area-inset-top,0px));margin-bottom:8px}
   .dig{bottom:calc(58px + env(safe-area-inset-bottom,0px))}
   .dig-now{min-width:0;padding:0 2px;flex:1}
   .dig-head{padding-left:52px;padding-right:8px}
+  .dig-top{padding:0 0 0 12px}
+  .dig-crates{padding-right:16px}
+  .dig-more span{display:none}
 }
 @media(prefers-reduced-motion:reduce){
   .dig-disc,.dig-info,.dig-hint{transition:none}
@@ -3945,7 +3961,7 @@ body.dig-mode .bar{margin-top:12px}
 </head>
 <body>
 <div class="app">
-  <header>
+  <header id="siteHeader">
     <div class="logo-row">
       <svg class="vinyl-logo" id="vinylLogo" width="48" height="48" viewBox="0 0 44 44" aria-label="Setup mode: order by artist, split into two blocks" role="button" tabindex="0" onclick="toggleSetupMode()" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();toggleSetupMode();}">
         <circle cx="22" cy="22" r="21" fill="#9B7FD4"/>
@@ -6001,6 +6017,7 @@ let digBox = null;
 let digHeld = null;            // id of the record out of the box, while it is out
 let digTab = 'info';
 let digMotion = null;          // the sleeve's flight, while it is in the air
+let digBarOpen = false;        // search and filters, unfolded above the box
 let digMeasured = Number(localStorage.getItem('vinyl-px-per-mm')) || 0;
 let digReal = localStorage.getItem('vinyl-dig-size') !== 'fit';
 
@@ -6017,8 +6034,40 @@ function syncDigMode() {
   const on = digOn();
   const was = document.body.classList.contains('dig-mode');
   document.body.classList.toggle('dig-mode', on);
+  // with nothing to dig through, the filters that emptied the box must be in reach
+  document.body.classList.toggle('dig-bar', on && (digBarOpen || !filtered().length));
   if (on && !was) window.scrollTo(0, 0);
   return on;
+}
+
+function setDigBar(open) {
+  digBarOpen = open;
+  syncDigMode();
+  digPlace();
+  syncDigTop();
+}
+
+/* The row above the box: one button for search and filters, and every way the
+ * crates can be cut. */
+function syncDigTop() {
+  if (!digBox) return;
+  const more = digBox.root.querySelector('.dig-more');
+  const set = (Number(document.getElementById('mFilterN').textContent) || 0) +
+    (document.getElementById('searchInput').value.trim() ? 1 : 0) + (filterState.ownership === 'wishlist' ? 1 : 0);
+  more.setAttribute('aria-expanded', String(digBarOpen));
+  more.setAttribute('aria-label', 'search and filters' + (set ? `, ${set} set` : ''));
+  more.querySelector('b').textContent = set || '';
+  const row = digBox.root.querySelector('.dig-crates');
+  const ways = [['sort', 'By ' + sortOption().noun], ...CRATE_OPTIONS.map(c => [c.value, c.label]), ['none', 'No crates']];
+  const html = ways.map(([v, label]) =>
+    `<button type="button" data-dig-crate="${v}" aria-pressed="${v === crateBy}">${esc(label)}</button>`).join('');
+  if (row.dataset.html === html) return;      // redrawing would lose how far it was scrolled
+  row.dataset.html = html;
+  const at = row.scrollLeft;
+  row.innerHTML = html;
+  row.scrollLeft = at;
+  const on = row.querySelector('[aria-pressed="true"]');
+  if (on && on.offsetLeft - row.offsetLeft + on.offsetWidth > at + row.clientWidth - 20) row.scrollLeft = on.offsetLeft - row.offsetLeft - 40;
 }
 
 function digSleeve(r) {
@@ -6037,6 +6086,10 @@ function renderDig(recs) {
     digBox = VinylDig.mount({ sleeve: digSleeve, calm: digCalm,
       onPull: r => openDetail(r.id), onLeave: () => setViewMode('grid') });
     digBox.root.insertAdjacentHTML('beforeend', `
+      <div class="dig-top">
+        <button type="button" class="dig-more" aria-controls="filterBar"><i class="ti ti-adjustments-horizontal"></i><span>Search and filters</span><b></b></button>
+        <div class="dig-crates" role="group" aria-label="crates"></div>
+      </div>
       <div class="dig-size" role="group" aria-label="sleeve size">
         <button type="button" data-dig-size="real">Real size</button>
         <button type="button" data-dig-size="fit">Fit</button>
@@ -6049,6 +6102,9 @@ function renderDig(recs) {
         <div class="row"><button type="button" data-dig-size="later">Not now</button><button type="button" class="go" data-dig-size="save">It matches</button></div>
       </div>`);
     digBox.root.addEventListener('click', e => {
+      if (e.target.closest('.dig-more')) setDigBar(!digBarOpen);
+      const way = e.target.closest('[data-dig-crate]');
+      if (way && way.dataset.digCrate !== crateBy) setCrates(way.dataset.digCrate);
       const b = e.target.closest('[data-dig-size]');
       if (b) digSizeAction(b.dataset.digSize);
     });
@@ -6061,15 +6117,19 @@ function renderDig(recs) {
   if (digBox.root.parentNode !== c) { c.innerHTML = ''; c.append(digBox.root); }
   digPlace();
   digSize();
+  syncDigTop();
   digBox.update(recs, groupBy !== 'none' ? VinylGrouping.buildGroups(recs, groupBy, countryNameOf) : null);
   if (digHeld !== null) digBox.hold(digHeld);
 }
 
-// the box starts where the bar ends, and the bar grows when its filters open
+// The box starts at the top of the window, or under whatever stands above it:
+// the bar when it is unfolded, and on a desktop the tabs.
 function digPlace() {
   if (!digBox || !digOn()) return;
-  const bar = document.getElementById('filterBar').getBoundingClientRect();
-  digBox.root.style.setProperty('--dig-top', Math.round(bar.bottom + 8) + 'px');
+  const above = [document.querySelector('.nav-tabs'), document.getElementById('filterBar')]
+    .map(el => el.getBoundingClientRect()).filter(b => b.height).map(b => b.bottom);
+  digBox.root.style.setProperty('--dig-top', above.length
+    ? Math.round(Math.max(...above) + 8) + 'px' : 'env(safe-area-inset-top, 0px)');
   digSize();
 }
 
@@ -6081,10 +6141,8 @@ function digSize() {
   if (key !== digScaleNow) {
     digScaleNow = key;
     digBox.setScale(real, digMeasured);
-    // the first time at real size, the screen has to be measured to mean it
-    if (real && !digMeasured && !localStorage.getItem('vinyl-dig-asked')) digRuler(true);
   }
-  digBox.root.querySelectorAll('[aria-pressed],[data-dig-size="real"],[data-dig-size="fit"]').forEach(b =>
+  digBox.root.querySelectorAll('[data-dig-size="real"],[data-dig-size="fit"]').forEach(b =>
     b.setAttribute('aria-pressed', String((b.dataset.digSize === 'real') === digReal)));
 }
 
@@ -6106,12 +6164,12 @@ function digSizeAction(what) {
       digReal = true;
       localStorage.setItem('vinyl-dig-size', 'real');
     }
-    localStorage.setItem('vinyl-dig-asked', '1');
     digRuler(false);
   } else {
     digReal = what === 'real';
     localStorage.setItem('vinyl-dig-size', what);
-    if (!digReal) digRuler(false);
+    // real size means nothing until this screen has been measured
+    digRuler(digReal && !digMeasured);
   }
   digSize();
 }
@@ -6745,7 +6803,9 @@ function cardHTML(r) {
 // applies the same way to the flat list and to each crate's body.
 const VIEW_BUTTONS = { grid: 'viewGridBtn', list: 'viewListBtn', dig: 'viewDigBtn' };
 let viewMode = VIEW_BUTTONS[localStorage.getItem('vinyl-view-mode')]
-  ? localStorage.getItem('vinyl-view-mode') : 'grid';
+  ? localStorage.getItem('vinyl-view-mode') : 'dig';
+// before the records arrive, or the title would show for a moment and go
+if (viewMode === 'dig' && !/(tab|view)=/.test(location.hash)) document.body.classList.add('dig-mode');
 
 function syncViewButtons() {
   Object.keys(VIEW_BUTTONS).forEach(mode =>
@@ -16645,6 +16705,7 @@ function startTour() {
   document.getElementById('morePanel').classList.add('hidden');
   closeMobileMore();
   tourFrom = currentTab;
+  setDigBar(true);           // most of what it points at is folded away in Dig
   document.getElementById('tourLayer').hidden = false;
   window.addEventListener('keydown', tourKeys, true);
   window.addEventListener('resize', tourQueue);
@@ -16660,6 +16721,7 @@ function endTour(keepTab) {
   tourAt = -1;
   trackEvent('tour-end', { step: reached, of: VinylTour.STEPS.length });
   document.getElementById('tourLayer').hidden = true;
+  setDigBar(false);
   window.removeEventListener('keydown', tourKeys, true);
   window.removeEventListener('resize', tourQueue);
   window.removeEventListener('scroll', tourQueue, true);

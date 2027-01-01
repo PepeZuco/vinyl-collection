@@ -64,6 +64,7 @@ async function boot(opts) {
     virtualConsole: vc,
   });
   const win = dom.window;
+  win.localStorage.setItem('vinyl-view-mode', 'grid');   // these are about the covers
 
   win.Chart = function () { return { destroy() {}, update() {}, data: {}, options: {} }; };
   win.Chart.prototype.destroy = function () {};

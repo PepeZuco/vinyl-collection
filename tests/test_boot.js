@@ -42,7 +42,7 @@ let bootCount = 0;
 
 /* Boot the page with the network stubbed and the CDN libraries replaced by
  * stand-ins. Returns the window plus anything that went wrong on the way. */
-async function boot(hash) {
+async function boot(hash, fresh) {
   let html = fs.readFileSync(PAGE, 'utf8');
 
   // The CDN scripts cannot load here and are not what is under test. Chart.js,
@@ -64,6 +64,9 @@ async function boot(hash) {
     virtualConsole: vc,
   });
   const win = dom.window;
+  // Most of these tests are about the shelf of covers, so that is what a boot
+  // opens on, as it would for someone who chose it. `fresh` is a first visit.
+  if (!fresh) win.localStorage.setItem('vinyl-view-mode', 'grid');
 
   // Stand-ins for the drawing libraries: the charts are Chart.js's business,
   // not this test's, and a stub keeps a missing canvas from masking a real
@@ -3734,7 +3737,7 @@ test('dig draws the filtered list as sleeves, and covers come back untouched', a
   assert.ok(doc.body.classList.contains('dig-mode'));
   assert.strictEqual(count(doc, '#recordsContainer .vcard'), 0);
   assert.strictEqual(count(doc, '.dig-rec'), read('filtered().length'));
-  assert.match(win.location.hash, /view=dig/);
+  assert.doesNotMatch(win.location.hash, /view=/, 'the default view need not be spelled out');
   press(win, $(doc, '.dig-leave'));
   assert.ok(!doc.body.classList.contains('dig-mode'));
   assert.strictEqual($(doc, '#recordsContainer').innerHTML, before);
@@ -3799,4 +3802,34 @@ test('a record opened from another tab still uses the drawer', async () => {
   assert.ok(!doc.body.classList.contains('dig-mode'));
   win.openDetail(1);
   assert.ok(!$(doc, '#detailOverlay').classList.contains('hidden'));
+});
+
+test('a first visit opens on dig, with the filters folded and the crates in reach', async () => {
+  const { win, doc, errors, read } = await boot('', true);
+  assert.ok(doc.body.classList.contains('dig-mode'));
+  assert.ok(!doc.body.classList.contains('dig-bar'));
+  press(win, $(doc, '.dig-more'));
+  assert.ok(doc.body.classList.contains('dig-bar'));
+  press(win, $(doc, '.dig-more'));
+  assert.ok(!doc.body.classList.contains('dig-bar'));
+  assert.match($(doc, '.dig-crates [aria-pressed="true"]').textContent, /^By /);
+  const facing = read('digBox.current().id');
+  press(win, $(doc, '[data-dig-crate="genre"]'));
+  assert.strictEqual(read('crateBy'), 'genre');
+  assert.strictEqual($(doc, '.dig-crates [aria-pressed="true"]').textContent, 'Genre');
+  assert.strictEqual(read('digBox.current().id'), facing, 'the record facing you changed');
+  press(win, $(doc, '[data-dig-crate="none"]'));
+  assert.strictEqual(count(doc, '.dig-plate'), 0);
+  assert.deepStrictEqual(errors, []);
+});
+
+test('someone who chose covers still opens on covers', async () => {
+  const { doc } = await boot('');
+  assert.ok(!doc.body.classList.contains('dig-mode'));
+  assert.ok(count(doc, '#recordsContainer .vcard') > 0);
+});
+
+test('an empty box brings its filters back into reach', async () => {
+  const { doc } = await boot('#q=zzzzqqqq', true);
+  assert.ok(doc.body.classList.contains('dig-bar'));
 });
