@@ -38,6 +38,12 @@ def test_sonnet_bills_the_standard_rate_once_the_window_closes():
     assert pricing.cost_usd("claude-sonnet-5", 0, 1_000_000, on=AFTER_INTRO) == 15.00
 
 
+def test_the_identification_model_has_a_price():
+    """Without one every scan would read as free in the ledger."""
+    import scan
+    assert pricing.cost_usd(scan.VISION_MODEL, 1_000_000, 0) > 0
+
+
 def test_an_unpriced_model_costs_nothing_rather_than_guessing():
     """A model swap must not invent a rate — a zero is legible, a guess is not."""
     assert pricing.cost_usd("claude-opus-5", 1_000_000, 1_000_000) == 0.0

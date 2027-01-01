@@ -72,12 +72,17 @@ are easy to get subtly wrong:
 
 Also try:
 
-- A sleeve with the **genre not printed anywhere** → genre should come back
-  empty and you type it yourself. It must **not** invent one.
-- A **back cover** or a very dark/stylised sleeve → expect *"nothing readable
-  found — type it in by hand"*. Nothing should be filled with garbage.
-- An album where the first guess is wrong → the **"not this one? (n)"** link
-  should appear and offer alternates with year and country.
+- A sleeve with **little or no text** on it → Claude names it from what it knows,
+  searching the web when it is not sure. It says so when it is guessing: the
+  heading reads *"my best guess"*, the cards say **maybe**, and there are two or
+  three to choose from.
+- A photo that shows **no record at all** → *"couldn't tell which record this
+  is"*. Nothing should be filled with garbage.
+- A **hint** typed under the photo before **analyse** (an artist, a decade) →
+  the results should follow it.
+- A **wrong** result → type what is different under **not the one?** ("it is the
+  live one") and tap **look again**. It re-reads the same photo, and must not
+  offer the records it already offered. This costs as much as a new scan.
 - An album you **already own** → the duplicate warning must name the record.
 - A file the browser **cannot decode** — a `.heic` straight off an iPhone is the
   easy one, and it sails through the file picker on desktop Chrome. You should
@@ -177,24 +182,21 @@ See §9 for the gating itself; this section is about the link handling.
 
 ---
 
-## 6. The Google Images fallback
+## 6. Looking for a cover on Google Images
 
-This is the fallback for the scans that read the least — when the app can't pin
-the record down, it sends you somewhere you can go look yourself.
-
-1. Scan a sleeve → on the results screen, **none of these fit — search Google
-   Images** sits along the bottom.
-2. Tap it → a **new tab** opens on Google Images, already searching something
-   like *"Bill Withers Live at Carnegie Hall 1973 vinyl cover"*. The app must
-   still be sitting there behind it, form intact.
-3. Do this on the **phone** too. It is a real link rather than a scripted
-   `window.open` precisely so Safari's popup blocker leaves it alone — if
-   nothing opens, tell me which browser.
-4. Pick an alternate release first, then use the link: the **year in the query
-   must be that release's year**, not the first guess's.
-5. Scan a **completely unreadable** photo → the link should **not** appear;
-   there would be nothing to search for.
-6. Check the results screen in **both themes**.
+1. Scan a sleeve, or search a record by name → under the cards, **no cover, or
+   the wrong one?** shows text like *"Bill Withers Live at Carnegie Hall 1973
+   vinyl cover"*.
+2. **copy** puts that text on the clipboard; paste it somewhere to check.
+3. **Google Images** opens a **new tab** already searching for it, with the app
+   still behind it, form intact. Do this on the **phone** too, and from the
+   home-screen install.
+4. Pick an alternate release, tap **back to the results** → the **year in the
+   text must be that release's year**.
+5. In a name search, tick exactly one record → the text is about that record.
+6. Scan something that is **not a record** → no text and no link; there would be
+   nothing to search for.
+7. Check the results screen in **both themes**.
 
 > Note the round trip is manual by design: Google shows you the sleeve, you
 > save the image, and you add it as a cover yourself. The app cannot reach into
@@ -208,8 +210,7 @@ the record down, it sends you somewhere you can go look yourself.
   sideways — Year and Genre should stay paired side by side, not knocked out of
   alignment.
 - At that width the results screen must drop to **two columns** of covers, and
-  its bottom bar must stack so the Google link is a full-width target rather
-  than a corner.
+  its bottom bar must stack.
 - Check the form and the results screen in **both themes**.
 
 ---
@@ -295,8 +296,8 @@ before you tapped and keep spinning after the answer came back.
    form with whatever was read still filled in, and no candidate applied.
 7. Scan something already in the collection → the matching card carries
    **already in your collection**, and the warning banner is on the form too.
-8. Scan a Brazilian pressing MusicBrainz has never heard of → the empty state
-   explains itself and offers the Google link.
+8. Scan a Brazilian pressing MusicBrainz has never heard of → it is a card all
+   the same, with Claude's year and country, and a cover if one was found.
 9. Paste a **Spotify link** instead of a photo → the same screen opens, but the
    heading reads *"read from the Spotify link"* and there is no photo thumbnail.
 
@@ -348,7 +349,7 @@ whether the estimate matches a real photo, so:
       `add a cover or a spotify link first · 0¢ this month` on a fresh
       collection.
 - [ ] Open the cover sheet. Its top line quotes both ways in:
-      `photo ≈ 0.6¢ · spotify ≈ 0.04¢ · 0¢ spent this month`.
+      `photo ≈ $0.03 · spotify ≈ 0.04¢ · 0¢ spent this month`.
 - [ ] Hand in a **photo**. The hint becomes
       `nothing is sent until you tap analyse · this one ≈ … · … this month`.
 - [ ] Hand in a **Spotify link** instead. The quote drops to the much cheaper
@@ -357,9 +358,10 @@ whether the estimate matches a real photo, so:
       the quoted amount.
 - [ ] Scan two or three real sleeves. The photo estimate should settle near
       what your own photos actually cost — it averages the last 20 scans, so
-      the seeded 0.6¢ is only ever the opening guess.
+      the seeded 3¢ is only ever the opening guess. A scan that searched the web
+      costs 1¢ more per search.
 - [ ] Scan a sleeve **with a phone photo straight from the camera**. Big images
-      cost more; if the estimate lands far above 1¢, that is the honest number
+      cost more; if the estimate lands far above 5¢, that is the honest number
       and worth knowing.
 - [ ] Log out and reload. The hint falls back to its old wording with no price
       — the readout is auth-gated and must fail quietly, not error.
@@ -371,14 +373,14 @@ whether the estimate matches a real photo, so:
 1. Open the form, attach a sleeve photo, tap Analyse.
    - On desktop (windows wider than 760px), the panel replaces the whole form: a 128px thinking face on the left, stages and footer on the right, form fields hidden.
    - On phone (windows 760px or narrower), the panel replaces the cover area: a 92px thinking face above the stage list, footer below.
-   - Stages light up in order: reading the sleeve → finding it on Spotify → matching on MusicBrainz → fetching cover art → confirming it is vinyl → checking your shelf.
+   - Stages light up in order: identifying the record → finding it on Spotify → matching on MusicBrainz → fetching cover art → confirming it is vinyl → checking your shelf.
    - Each badge takes its service's colour only once that stage starts.
 2. Paste a Spotify link instead.
-   - The first two stages are "reading the album" (green Spotify badge) and "placing it in a genre" — the photo path's "reading the sleeve" stage never appears.
+   - The first two stages are "reading the album" (green Spotify badge) and "placing it in a genre" — the photo path's "identifying the record" stage never appears.
 3. Hit cancel mid-scan.
    - The panel closes, no error toast appears, and the footer says the charge is committed: "already committed — cancelling stops the wait, not the charge."
 4. With MusicBrainz unreachable (block `musicbrainz.org` in /etc/hosts):
-   - The MusicBrainz row goes grey and struck through, reading "MusicBrainz unavailable — no year or alternates".
+   - The MusicBrainz row goes grey and struck through, reading "MusicBrainz unavailable — no alternates".
    - The scan still finishes and the form still fills from the sleeve.
 
 ---

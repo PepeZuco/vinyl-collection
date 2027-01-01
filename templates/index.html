@@ -1259,6 +1259,15 @@ html{overflow-x:clip}
    that says why, and when it is live it is the promise that nothing has been
    sent yet. */
 .scan-hint{font-size:11px;color:var(--muted);text-align:center;margin-top:6px}
+.scan-words{margin-top:8px}
+.scan-words[hidden]{display:none}
+/* One look for the two places you can tell Claude something. 16px on a phone:
+   below that iOS zooms the page when the field is tapped. */
+.scan-words input,.scan-more-row input{width:100%;height:38px;padding:0 11px;font-size:13px;
+  font-family:var(--font);background:var(--bg);color:var(--text);
+  border:1px solid var(--border);border-radius:var(--radius-sm);outline:none}
+.scan-words input:focus,.scan-more-row input:focus{border-color:var(--accent)}
+@media (max-width:760px){.scan-words input,.scan-more-row input{height:46px;font-size:16px}}
 
 /* ════════════════════════════════════════════════════════════════════════
    THE DESIGN UNDER REVIEW — the analysing panel
@@ -1541,6 +1550,21 @@ html{overflow-x:clip}
   border:1px solid var(--border);background:var(--card);color:var(--text);font-size:13px;font-weight:600;
   text-decoration:none;white-space:nowrap}
 .scan-google:hover{border-color:var(--accent);color:var(--accent)}
+.scan-readout-note{font-size:12px;color:var(--label);line-height:1.45}
+.scan-readout-note:empty{display:none}
+/* Under the cards and scrolling with them: two ways on when none of them will
+   do. In the footer they would take a phone's results down to one row. */
+.scan-more{display:flex;gap:14px;margin-top:22px;padding-top:18px;border-top:1px solid var(--border);flex-wrap:wrap}
+.scan-more-box{flex:1 1 320px;min-width:0;display:flex;flex-direction:column;gap:9px}
+.scan-more-box[hidden]{display:none}
+.scan-more-box b{font-size:13px;font-weight:600}
+.scan-more-row{display:flex;gap:8px}
+.scan-more-row input{flex:1;min-width:0}
+.scan-more-row .btn,.scan-more-row .scan-google{height:38px;flex-shrink:0}
+.scan-more-text{flex:1;min-width:0;font-family:var(--font-mono);font-size:12px;line-height:1.5;padding:9px 11px;
+  border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--bg);word-break:break-word;
+  -webkit-user-select:all;user-select:all}
+.scan-badge-maybe{background:rgba(0,0,0,.72);color:#f3e2b3}
 .scan-google .ext{opacity:.55;font-size:13px}
 @media(max-width:760px){
   #scanOverlay{padding:0;align-items:stretch}
@@ -1561,7 +1585,8 @@ html{overflow-x:clip}
   .scan-foot{flex-direction:column;align-items:stretch;gap:8px;
     padding:12px 14px calc(12px + env(safe-area-inset-bottom,0px))}
   .scan-foot .spacer{display:none}
-  .scan-google{height:46px;justify-content:center;order:-1}
+  .scan-more-row .btn,.scan-more-row .scan-google{height:46px}
+  .scan-more-row .scan-google{flex:1;justify-content:center}
   .scan-foot .btn{height:44px;justify-content:center}
 }
 
@@ -3360,6 +3385,7 @@ body.dig-mode .bar{margin:10px 0 0}
   font-family:var(--font);min-height:56px;resize:vertical}
 
 /* ── the add-queue strip ─────────────────────────────────────────────────── */
+.queue-strip[hidden]{display:none!important}
 .queue-strip{display:flex;align-items:center;gap:12px;padding:12px 18px;background:var(--bg);
   border-bottom:1px solid var(--border);flex-wrap:wrap}
 .queue-label{font-size:10.5px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.08em;white-space:nowrap}
@@ -4630,10 +4656,18 @@ body.dig-mode .bar{margin:10px 0 0}
             <label for="fCensored"><i class="ti ti-eye-off"></i> Mark cover as sensitive (blurred until tapped)</label>
           </div>
 
+          <!-- Anything worth telling Claude along with the photo. Shown once
+               there is a photo to say it about. -->
+          <div class="scan-words" id="scanWords" hidden>
+            <input type="text" id="scanWordsInput" maxlength="300" autocomplete="off"
+                   placeholder="a hint, if any: artist, decade…"
+                   onkeydown="if(event.key==='Enter'){event.preventDefault();runPendingScan()}">
+          </div>
+
           <!-- Reopens the last scan's results without paying for a new one, so
                a wrong pick costs a tap rather than another vision call. -->
           <button type="button" class="scan-cover-btn" id="scanRepickBtn" onclick="reopenScanOverlay()">
-            <i class="ti ti-arrow-back-up"></i> Pick a different match
+            <i class="ti ti-arrow-back-up"></i> Back to the results
           </button>
 
           <!-- Analyse is the one thing that spends API credits, so it is dead
@@ -5131,23 +5165,40 @@ body.dig-mode .bar{margin:10px 0 0}
       <div class="scan-readout-main">
         <div class="scan-readout-label" id="scanReadoutLabel">read from your photo</div>
         <div class="scan-readout-title" id="scanReadoutTitle"></div>
+        <div class="scan-readout-note" id="scanReadoutNote"></div>
       </div>
       <span class="scan-readout-genre" id="scanReadoutGenre" style="display:none"></span>
     </div>
 
-    <div class="scan-body" id="scanBody"></div>
+    <div class="scan-body">
+      <div id="scanBody"></div>
+      <div class="scan-more">
+        <div class="scan-more-box" id="scanRefine">
+          <b>not the one?</b>
+          <div class="scan-more-row">
+            <input type="text" id="scanRefineInput" maxlength="300" autocomplete="off"
+                   placeholder="e.g. it is the live one"
+                   onkeydown="if(event.key==='Enter'){event.preventDefault();lookAgain()}">
+            <button type="button" class="btn" onclick="lookAgain()"><i class="ti ti-refresh"></i> look again</button>
+          </div>
+        </div>
+        <div class="scan-more-box" id="scanCoverSearch">
+          <b>no cover, or the wrong one?</b>
+          <div class="scan-more-text" id="scanSearchText"></div>
+          <div class="scan-more-row">
+            <button type="button" class="btn" onclick="copyCoverSearch()"><i class="ti ti-copy"></i> copy</button>
+            <a class="scan-google" id="scanGoogleLink" target="_blank" rel="noopener">
+              <i class="ti ti-search"></i> Google Images
+              <i class="ti ti-external-link ext"></i>
+            </a>
+          </div>
+        </div>
+      </div>
+    </div>
 
     <div class="scan-foot">
       <button class="btn" onclick="closeScanOverlay()"><i class="ti ti-keyboard"></i> skip — I'll type it in</button>
-      <!-- One spacer, not two: with the Google link hidden in search mode
-           this is the only thing right-aligning the search controls, and a
-           second one used to shove the link itself into the middle of the
-           scan footer. -->
       <span class="spacer"></span>
-      <a class="scan-google" id="scanGoogleLink" target="_blank" rel="noopener">
-        <i class="ti ti-search"></i> none of these fit — search Google Images
-        <i class="ti ti-external-link ext"></i>
-      </a>
       <span id="searchSelected" style="font-size:12px;color:var(--label)"></span>
       <span id="searchAddStatus" style="display:none;align-items:center;gap:8px;font-size:12px;color:var(--label)">
         <span class="scan-spinner"></span>
@@ -9417,7 +9468,7 @@ function renderStep1Phone(){
   // Re-pick reopens the last scan's results without paying for a new call;
   // with a cover but no scan behind it, Analyse is what belongs here instead.
   const action = scanCandidates.length
-    ? `<button type="button" class="repick" onclick="reopenScanOverlay()">Pick a different match</button>`
+    ? `<button type="button" class="repick" onclick="reopenScanOverlay()">Back to the results</button>`
     : hasCover
       ? `<button type="button" class="repick" onclick="runPendingScan()">Analyse</button>`
       : '';
@@ -9445,6 +9496,8 @@ function openAdd(){
   scanDuplicateOf = null;
   lastScanData = null;
   scanPhotoUri = '';
+  scanAsked = {image: '', rejected: []};
+  document.getElementById('scanWordsInput').value = '';
   pendingSpotifyUrl = '';
   document.getElementById('scanDupWarning').style.display = 'none';
   document.getElementById('scanVinylWarning').style.display = 'none';
@@ -9517,6 +9570,8 @@ function openEdit(id){
   scanDuplicateOf = null;
   lastScanData = null;
   scanPhotoUri = '';
+  scanAsked = {image: '', rejected: []};
+  document.getElementById('scanWordsInput').value = '';
   pendingSpotifyUrl = '';
   document.getElementById('scanDupWarning').style.display = 'none';
   document.getElementById('scanVinylWarning').style.display = 'none';
@@ -10328,7 +10383,11 @@ async function openCamera(target){
   let stream;
   try{
     // `ideal`, never `exact` — `exact` throws on desktops with no rear camera.
-    stream = await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}}});
+    stream = await navigator.mediaDevices.getUserMedia({video:{
+      facingMode:{ideal:'environment'},
+      // Without a size Safari hands over 640x480, which leaves a sleeve's small
+      // print, and often its title, as a smudge.
+      width:{ideal:1920}, height:{ideal:1440}}});
   }catch(err){ fallbackCapture(); return; }
   if(camStream){ stream.getTracks().forEach(t=>t.stop()); return; } // lost a race; don't leak
   camStream = stream;
@@ -10427,17 +10486,30 @@ function closeShot(){
 function captureFrame(){
   const video = document.getElementById('camVideo');
   if(!video.videoWidth || !video.videoHeight){ toast('camera still starting — try again'); return; }
-  const scale = Math.min(1, 1000/Math.max(video.videoWidth, video.videoHeight));
-  const cv = document.createElement('canvas');
-  cv.width = Math.round(video.videoWidth*scale);
-  cv.height = Math.round(video.videoHeight*scale);
-  cv.getContext('2d').drawImage(video, 0, 0, cv.width, cv.height);
-  const dataUri = cv.toDataURL('image/jpeg', .85);
+  const dataUri = scaledJpeg(video, video.videoWidth, video.videoHeight, COVER_EDGE);
+  rememberShot(dataUri, scaledJpeg(video, video.videoWidth, video.videoHeight, SCAN_EDGE));
   closeCamera();
   applyPhoto(dataUri);
 }
 
-async function resizeImage(file, maxEdge=1000){
+// A cover is stored at the first size. The scan reads the second: the year, the
+// label and the catalogue number are the smallest type on a sleeve.
+const COVER_EDGE = 1000, SCAN_EDGE = 1600;
+
+function scaledJpeg(source, w0, h0, maxEdge){
+  const scale = Math.min(1, maxEdge/Math.max(w0, h0));
+  const cv = document.createElement('canvas');
+  cv.width = Math.round(w0*scale); cv.height = Math.round(h0*scale);
+  cv.getContext('2d').drawImage(source, 0, 0, cv.width, cv.height);
+  return cv.toDataURL('image/jpeg', .85);
+}
+
+// The larger version of a photo, kept beside the cover made from it. Matched on
+// the cover itself, so a cover that arrived any other way never borrows it.
+let lastShot = {cover: '', full: ''};
+function rememberShot(cover, full){ lastShot = {cover, full}; }
+
+async function decodeImage(file){
   let bmp;
   try{
     // imageOrientation:'from-image' applies the EXIF rotation flag; without it
@@ -10452,12 +10524,12 @@ async function resizeImage(file, maxEdge=1000){
       img.src = url;
     });
   }
-  const w0 = bmp.width || bmp.naturalWidth, h0 = bmp.height || bmp.naturalHeight;
-  const scale = Math.min(1, maxEdge/Math.max(w0, h0));
-  const cv = document.createElement('canvas');
-  cv.width = Math.round(w0*scale); cv.height = Math.round(h0*scale);
-  cv.getContext('2d').drawImage(bmp, 0, 0, cv.width, cv.height);
-  return cv.toDataURL('image/jpeg', .85);
+  return {bmp, w: bmp.width || bmp.naturalWidth, h: bmp.height || bmp.naturalHeight};
+}
+
+async function resizeImage(file, maxEdge=COVER_EDGE){
+  const {bmp, w, h} = await decodeImage(file);
+  return scaledJpeg(bmp, w, h, maxEdge);
 }
 
 // fromUser is false when a scan result applies its own artwork. Only a photo
@@ -10554,8 +10626,12 @@ function updateScanControls(){
   // every setScanBusy(true/false), so this stays in sync with scanInFlight
   // on every exit path without a second place to remember to flip it back.
   document.getElementById('scanHint').hidden = scanInFlight;
+  // One match is worth going back to as well: the results are where "not the
+  // one?" and the cover search live.
   document.getElementById('scanRepickBtn')
-    .classList.toggle('on', scanCandidates.length > 1);
+    .classList.toggle('on', scanCandidates.length > 0);
+  document.getElementById('scanWords').hidden =
+    scanInFlight || !!pendingSpotifyUrl || !(coverDataUri || editingCoverUrl);
 }
 
 // Whichever source was handed in last wins: applyCover clears a pending link,
@@ -10566,7 +10642,7 @@ function updateScanControls(){
 // fetched back from the cover URL. That read is cached and costs no API call —
 // the scan itself is the billable part, and it is unchanged either way.
 async function coverBytesForScan(){
-  if(coverDataUri) return coverDataUri;
+  if(coverDataUri) return lastShot.cover === coverDataUri ? lastShot.full : coverDataUri;
   if(!editingCoverUrl) return '';
   try{
     const blob = await (await fetch(editingCoverUrl)).blob();
@@ -10587,7 +10663,7 @@ async function runPendingScan(){
   if(pendingSpotifyUrl){ scanFromSpotify(pendingSpotifyUrl); return; }
   const image = await coverBytesForScan();
   if(!image){ toast('could not read the cover to scan'); return; }
-  scanFromImage(image);
+  scanFromImage(image, {hint: document.getElementById('scanWordsInput').value.trim()});
 }
 
 // ── the analyse button's thinking face ─────────────────────────────────────
@@ -10655,7 +10731,9 @@ async function handleCoverFile(e){
   const target = photoTarget, note = photoNote;
   let dataUri;
   try{
-    dataUri = await resizeImage(file);
+    const {bmp, w, h} = await decodeImage(file);
+    dataUri = scaledJpeg(bmp, w, h, COVER_EDGE);
+    if(target === 'cover') rememberShot(dataUri, scaledJpeg(bmp, w, h, SCAN_EDGE));
   }catch(err){
     // Neither createImageBitmap nor the <img> fallback could read it — a .heic
     // straight off an iPhone sails through accept="image/*" on desktop Chrome.
@@ -10752,7 +10830,7 @@ const SCAN_STAGES = {
   search:  ['parse', 'artist', 'discography', 'covers', 'vinyl', 'shelf'],
 };
 const STAGE_META = {
-  vision:  {src:'claude',  icon:'ti-sparkles',        label:'reading the sleeve',      sub:'Claude vision'},
+  vision:  {src:'claude',  icon:'ti-sparkles',        label:'identifying the record',  sub:'Claude'},
   spotify: {src:'spotify', icon:'ti-brand-spotify',   label:'reading the album',       sub:'Spotify API'},
   spotify_find: {src:'spotify', icon:'ti-brand-spotify', label:'finding it on Spotify', sub:'Spotify search'},
   genre:   {src:'claude',  icon:'ti-tag',             label:'placing it in a genre',   sub:'Claude'},
@@ -11016,12 +11094,14 @@ async function runScan(body){
       if(e.name === 'AbortError') return;   // the user cancelled; not a failure
       // The fields still hold the last scan's values, but the search string is
       // this scan's only output — leaving it would point at the wrong album.
+      if(body.rejected){ toast('that did not work — try again'); reopenScanOverlay(); return; }
       if(myToken === scanToken) setScanSearch('');
       toast('scan failed — fill the form manually');
       return;
     }
     if(!res.ok){
       const message = (data && data.error) || 'scan failed';
+      if(body.rejected){ toast(message); reopenScanOverlay(); return; }
       if(myToken === scanToken) setScanSearch('');
       if(body.spotify_url){
         // The popup holding this error is closed by the time analyse runs — the
@@ -11035,6 +11115,7 @@ async function runScan(body){
     // Discard a scan whose form was closed or replaced while it was in flight,
     // or it will overwrite whatever record is open now.
     if(myToken !== scanToken) return;
+    scanAsked = {image: body.image || '', rejected: body.rejected || []};
     applyScanResult(data);
   } finally {
     // A scan whose form was closed or replaced must not re-enable the controls
@@ -11046,7 +11127,7 @@ async function runScan(body){
   }
 }
 
-function scanFromImage(dataUri){ runScan({image:dataUri}); }
+function scanFromImage(dataUri, words = {}){ runScan({image:dataUri, ...words}); }
 function scanFromSpotify(url){ runScan({spotify_url:url}); }
 
 // ── search by name ──────────────────────────────────────────────────────────
@@ -11054,6 +11135,8 @@ function scanFromSpotify(url){ runScan({spotify_url:url}); }
 let searchInFlight = false;
 let searchResults = [];
 let searchQuery = '';
+// What earlier looks for this same query suggested and the user turned down.
+let searchRejected = [];
 
 function openSearchOverlay(){
   document.getElementById('searchErr').style.display = 'none';
@@ -11111,7 +11194,7 @@ function cancelSearch(){
   setSearchBusy(false);
 }
 
-async function runSearch(query){
+async function runSearch(query, words = {}){
   // Same guard, same reason, as runScan's: every call costs real credits and
   // Enter-then-click is two of them.
   if(searchInFlight) return;
@@ -11124,7 +11207,7 @@ async function runSearch(query){
       searchAbort = new AbortController();
       res = await fetch('/api/search', {method:'POST',
         headers:{'Content-Type':'application/json', 'Accept':'text/event-stream'},
-        body: JSON.stringify({query}), signal: searchAbort.signal});
+        body: JSON.stringify({query, ...words}), signal: searchAbort.signal});
       const parser = VinylScanStream.createParser();
       const reader = res.body.getReader();
       const decode = new TextDecoder();
@@ -11161,6 +11244,7 @@ async function runSearch(query){
     }
     searchQuery = query;
     searchResults = data.results || [];
+    searchRejected = words.rejected || [];
     lastSearchData = data;
     closeSearchOverlay();
     openSearchResults(data);
@@ -11204,10 +11288,13 @@ function openSearchResults(data){
   const genre = document.getElementById('scanReadoutGenre');
   genre.textContent = data.artist || '';
   genre.style.display = data.artist ? '' : 'none';
-  document.getElementById('scanGoogleLink').style.display = 'none';
+  document.getElementById('scanReadoutNote').textContent = data.note || '';
+  document.getElementById('scanRefineInput').value = '';
+  // Part-way through adding a batch the results are only for looking at.
+  document.getElementById('scanRefine').hidden = !!addQueue;
+  scanOverlayMode = 'search';
 
-  // Search mode: pick several, no Google fallback — the releases came from
-  // MusicBrainz, so "none of these fit" means the query was wrong, not the art.
+  // Search mode: pick several.
   document.getElementById('searchSelected').style.display = '';
   document.getElementById('searchAddBtn').style.display = '';
   const wishBtn = document.getElementById('searchWishlistBtn');
@@ -11224,10 +11311,9 @@ function renderSearchResults(){
     body.innerHTML =
       `<div class="scan-empty">
          <i class="ti ti-user-question"></i>
-         <div class="scan-empty-title">no artist matched</div>
-         <div class="scan-empty-text">MusicBrainz has nobody by that name. Check the
-           spelling, or type the album title instead — the search can work back to
-           the artist from it.</div>
+         <div class="scan-empty-title">no artist or record matched</div>
+         <div class="scan-empty-text">neither Claude nor MusicBrainz knows that name. Add
+           something below, a song on it or the decade, and look again.</div>
        </div>`;
     renderSearchFoot();
     return;
@@ -11243,7 +11329,9 @@ function renderSearchResults(){
   const shown = searchResults
     .map((c, i) => [c, i])
     .filter(([c]) => !searchVinylOnly || c.vinyl !== 'none')
-    .filter(([c]) => !searchArtOnly || c.cover_data);
+    // The record that was asked for stays, cover or no cover: hiding it here
+    // is how a search that worked looked like one that found nothing.
+    .filter(([c]) => !searchArtOnly || c.cover_data || c.identified);
 
   const cards = shown.map(([c, i]) => scanCardHtml(c, {
     selectable: true,
@@ -11297,7 +11385,17 @@ function toggleSearchPick(i){
   renderSearchResults();
 }
 
+/* The one record the cover search should be about: the only one ticked, or the
+ * one the query named. Browsing an artist, there is none yet. */
+function searchCoverText(){
+  const data = lastSearchData || {};
+  const one = searchPicked.size === 1 ? searchResults[[...searchPicked][0]]
+            : data.album ? searchResults[0] : null;
+  return one ? coverSearchText(one) : [data.artist || data.query, 'vinyl cover'].filter(Boolean).join(' ');
+}
+
 function renderSearchFoot(){
+  paintCoverSearch(searchCoverText());
   const n = searchPicked.size;
   const btn = document.getElementById('searchAddBtn');
   const wishBtn = document.getElementById('searchWishlistBtn');
@@ -11368,7 +11466,7 @@ async function addPickedRecords(){
           {artist: r.artist, album_name: r.album_name}))})});
       if(res.ok) genres = (await res.json()).genres || [];
     }catch(e){ /* a record with no genre is a record you set the genre on */ }
-    picked.forEach((r,i) => { r.genre = genres[i] || ''; });
+    picked.forEach((r,i) => { r.genre = genres[i] || r.genre || ''; });
 
     addQueue = VinylQueue.create(picked);
     closeScanOverlay();
@@ -11400,7 +11498,7 @@ async function addToWishlist(releases){
     const r = releases[i];
     const body = {
       artist: r.artist || '', album_name: r.album_name || '',
-      year: r.year || '', genre: genres[i] || '',
+      year: r.year || '', genre: genres[i] || r.genre || '',
       country: r.country || '', cover_data: r.cover_data || '',
       have_it: false,
     };
@@ -11567,15 +11665,7 @@ function applyScanResult(data){
     vinylWarning.style.display = 'none';
   }
 
-  scanDuplicateOf = data.duplicate_of || null;
-  const warning = document.getElementById('scanDupWarning');
-  if(scanDuplicateOf){
-    warning.innerHTML = `⚠ You already have <strong>${esc(scanDuplicateOf.artist)} —
-      ${esc(scanDuplicateOf.album_name)}</strong> in the collection.`;
-    warning.style.display = 'block';
-  } else {
-    warning.style.display = 'none';
-  }
+  paintDuplicateWarning(data.duplicate_of);
 
   // The search string is the fallback for exactly the scans that read the
   // least, so it stays put on a poor result — that is when it is all the user
@@ -11585,12 +11675,80 @@ function applyScanResult(data){
   setScanSearch((data.artist || data.album_name) ? data.search_string : '');
 
   lastScanData = data;
+  scanNamed = scanNameKey(data);
   scanPhotoUri = data.source === 'photo' ? coverDataUri : '';
   updateScanControls();
 
   closeSpotifyOverlay();
   openScanOverlay(data);
   formChanged();   // a scan fills fields without firing an input event
+}
+
+function paintDuplicateWarning(owned){
+  scanDuplicateOf = owned || null;
+  const warning = document.getElementById('scanDupWarning');
+  if(scanDuplicateOf){
+    warning.innerHTML = `⚠ You already have <strong>${esc(scanDuplicateOf.artist)} —
+      ${esc(scanDuplicateOf.album_name)}</strong> in the collection.`;
+    warning.style.display = 'block';
+  } else {
+    warning.style.display = 'none';
+  }
+}
+
+// What the last scan was given, for "not the one?" to send again: the photo it
+// read, which a picked cover has replaced by then, and every record already
+// turned down.
+let scanAsked = {image: '', rejected: []};
+// Which of the two the results screen is showing: 'scan' or 'search'.
+let scanOverlayMode = 'scan';
+
+/* Another look, told what was wrong with the first. Costs what a scan costs. */
+function lookAgain(){
+  if(scanInFlight || searchInFlight) return;
+  const hint = document.getElementById('scanRefineInput').value.trim();
+  const searching = scanOverlayMode === 'search';
+  // Only what was offered as the answer: the rest of a discography was never
+  // claimed to be it.
+  const seen = (searching ? searchResults : scanCandidates).filter(c => c.identified)
+    .map(c => ({artist: c.artist, album_name: c.album_name}));
+  const rejected = [...(searching ? searchRejected : scanAsked.rejected), ...seen].slice(-12);
+  closeScanOverlay();
+  if(searching){
+    openSearchOverlay();
+    document.getElementById('searchQueryInput').value = searchQuery;
+    runSearch(searchQuery, {hint, rejected});
+  } else {
+    runScan({image: scanAsked.image, hint, rejected});
+  }
+}
+
+/* The words to paste into Google for a record's cover. Mirrors the server's
+ * search_string. */
+function coverSearchText(r){
+  return [r.artist, r.album_name, r.year || '', 'vinyl cover'].filter(Boolean).join(' ');
+}
+
+function paintCoverSearch(text){
+  document.getElementById('scanCoverSearch').hidden = !text;
+  document.getElementById('scanSearchText').textContent = text || '';
+  const link = document.getElementById('scanGoogleLink');
+  // udm=2 is the Images tab.
+  if(text) link.href = 'https://www.google.com/search?udm=2&q=' + encodeURIComponent(text);
+  else link.removeAttribute('href');
+}
+
+async function copyCoverSearch(){
+  const el = document.getElementById('scanSearchText');
+  try{
+    await navigator.clipboard.writeText(el.textContent);
+    toast('copied');
+  }catch(e){
+    // No clipboard (an insecure page, or permission refused): leave the words
+    // selected, one tap away from the system's own copy.
+    getSelection().selectAllChildren(el);
+    toast('selected — copy it from the menu');
+  }
 }
 
 // Held for the results screen, which outlives the response that filled it —
@@ -11609,8 +11767,8 @@ let lastSearchData = null;
 // what was scanned rather than the artwork that came back.
 let scanPhotoUri = '';
 
-// No longer a field on the form — the string only ever feeds the Google
-// Images link on the results screen now.
+// Not a field on the form: the string feeds the cover search at the foot of
+// the results screen.
 function setScanSearch(text){ scanSearchQuery = text || ''; }
 
 function openScanOverlay(data){
@@ -11630,7 +11788,8 @@ function openScanOverlay(data){
 
   const fromPhoto = data.source === 'photo';
   document.getElementById('scanReadoutLabel').textContent =
-    fromPhoto ? 'read from your photo' : 'read from the Spotify link';
+    !fromPhoto ? 'read from the Spotify link'
+    : data.confidence && data.confidence !== 'sure' ? 'my best guess' : 'from your photo';
 
   // Only the photo path has an image of its own to show back.
   const thumb = document.getElementById('scanReadoutThumb');
@@ -11645,20 +11804,19 @@ function openScanOverlay(data){
   }
 
   const title = [data.artist, data.album_name].filter(Boolean).join(' — ');
-  document.getElementById('scanReadoutTitle').textContent = title || 'nothing readable';
+  document.getElementById('scanReadoutTitle').textContent = title || 'no record recognised';
   const genre = document.getElementById('scanReadoutGenre');
   genre.textContent = data.genre || '';
   genre.style.display = data.genre ? '' : 'none';
 
-  const link = document.getElementById('scanGoogleLink');
-  if(scanSearchQuery){
-    // udm=2 is the Images tab.
-    link.href = 'https://www.google.com/search?udm=2&q=' + encodeURIComponent(scanSearchQuery);
-    link.style.display = '';
-  } else {
-    link.removeAttribute('href');
-    link.style.display = 'none';
-  }
+  document.getElementById('scanReadoutNote').textContent =
+    [[data.label, data.catalog_number].filter(Boolean).join(' '), data.note]
+      .filter(Boolean).join(' · ');
+  document.getElementById('scanRefineInput').value = '';
+  // A Spotify link already names its album, so there is nothing to look at again.
+  document.getElementById('scanRefine').hidden = !(fromPhoto && scanAsked.image);
+  scanOverlayMode = 'scan';
+  paintCoverSearch(scanSearchQuery);
 
   renderScanCandidates();
   document.getElementById('scanOverlay').classList.remove('hidden');
@@ -11723,7 +11881,8 @@ function scanCardHtml(c, opts){
   const dup = opts.duplicate
     ? '<span class="scan-badge-dup"><i class="ti ti-alert-triangle"></i> already in your collection</span>'
     : '';
-  const best = opts.best ? '<span class="scan-badge-best">best match</span>' : '';
+  const best = opts.best ? '<span class="scan-badge-best">best match</span>'
+    : opts.maybe ? '<span class="scan-badge-best scan-badge-maybe">maybe</span>' : '';
   const vinyl = vinylBadgeHtml(c.vinyl);
   const box = opts.selectable
     ? `<span class="scan-pick${opts.selected ? ' on' : ''}"><i class="ti ti-check"></i></span>`
@@ -11748,34 +11907,57 @@ function scanCardHtml(c, opts){
 function renderScanCandidates(){
   const body = document.getElementById('scanBody');
   if(!scanCandidates.length){
-    // Two different empty states. The scan is not repeated either way — the
-    // sleeve is already read and re-reading it costs another API call — but
-    // only one of these is the user's cue that trying again would help.
-    body.innerHTML = scanLookupFailed
-      ? `<div class="scan-empty">
-           <i class="ti ti-cloud-off"></i>
-           <div class="scan-empty-title">couldn't reach MusicBrainz</div>
-           <div class="scan-empty-text">the sleeve was read and is already in the form — only the
-             year, country and alternate pressings are missing. MusicBrainz was busy, which passes;
-             fill the year by hand or scan again in a moment.</div>
-         </div>`
-      : `<div class="scan-empty">
-           <i class="ti ti-disc"></i>
-           <div class="scan-empty-title">no releases matched</div>
-           <div class="scan-empty-text">the sleeve was read, but MusicBrainz has no release group for
-             it — common for Brazilian pressings. whatever it could read is already in the form.</div>
+    // Nothing was identified at all. MusicBrainz lacking the record does not
+    // land here: what Claude named is a card of its own by then.
+    body.innerHTML = `<div class="scan-empty">
+           <i class="ti ti-help"></i>
+           <div class="scan-empty-title">couldn't tell which record this is</div>
+           <div class="scan-empty-text">say anything you know about it below and look again,
+             or try a photo of the back, the spine or the label.</div>
          </div>`;
     return;
   }
+  const sure = (lastScanData || {}).confidence === 'sure' || !scanCandidates[0].identified;
   const cards = scanCandidates.map((c,i) => scanCardHtml(c, {
-    best: i === 0,
-    duplicate: scanDuplicateOf && sameAlbumTitle(c.album_name, scanDuplicateOf.album_name),
+    best: i === 0 && sure,
+    maybe: !!c.identified && c.confidence !== 'sure',
+    duplicate: !!c.duplicate_of
+      || (scanDuplicateOf && sameAlbumTitle(c.album_name, scanDuplicateOf.album_name)),
     onclick: `pickCandidate(${i})`,
   })).join('');
   const n = scanCandidates.length;
+  const count = `${n} match${n>1?'es':''} · `
+    + (sure ? (n>1 ? 'tap one to use it' : 'tap it to use it') : 'not certain, tap the right one')
+    + (scanLookupFailed ? " · couldn't reach MusicBrainz, so check the year" : '');
   body.innerHTML =
-    `<div class="scan-count">${n} match${n>1?'es':''} · tap one to use it</div>
+    `<div class="scan-count">${count}</div>
      <div class="scan-grid">${cards}</div>`;
+}
+
+/* The form already holds the best match's names. Picking another record Claude
+ * thought it might be has to bring that one's names too; picking one of
+ * MusicBrainz's pressings goes back to the best match's, in the sleeve's
+ * spelling rather than MusicBrainz's. Written only when the record changes, so
+ * a name corrected by hand survives choosing between pressings of it. */
+let scanNamed = '';
+function scanNameKey(r){ return [r.artist || '', r.album_name || ''].join('\n'); }
+
+function applyCandidateNames(c){
+  const r = c.identified ? c : lastScanData || {};
+  const key = scanNameKey(r);
+  if(key === scanNamed) return;
+  scanNamed = key;
+  if(!document.getElementById('fMultiArtist').checked) setScanField('fArtist', r.artist);
+  setScanField('fAlbum', r.album_name);
+  setScanField('fGenre', r.genre);
+  // The link found belongs to the best match only.
+  const link = document.getElementById('fSpotifyUrl');
+  const found = (lastScanData || {}).spotify_url;
+  if(found && link.value === found && key !== scanNameKey(lastScanData)) link.value = '';
+  else if(found && !link.value && key === scanNameKey(lastScanData)) link.value = found;
+  updateSpotifyLinkBtn();
+  scanBase = {artist: r.artist || '', album: r.album_name || ''};
+  paintDuplicateWarning(r.duplicate_of);
 }
 
 function applyCandidate(c){
@@ -11793,6 +11975,7 @@ function applyCandidate(c){
 
 function pickCandidate(i){
   const c = scanCandidates[i] || {};
+  applyCandidateNames(c);
   applyCandidate(c);
   // The year is part of the search string, and picking a different release is
   // exactly the moment the first guess's year was wrong.

@@ -1,94 +1,77 @@
-import json
-from unittest.mock import patch, Mock
+"""Turning what somebody typed into a record, or an artist to browse."""
+from unittest.mock import patch
 
 import pytest
 
 import scan
+from fake_claude import FakeClaude, answer, record, response, usage
 
 
-def _claude_response(payload: dict):
-    block = Mock()
-    block.type = "text"
-    block.text = json.dumps(payload)
-    message = Mock()
-    message.content = [block]
-    return message
+def _parse(client, query, **kwargs):
+    with patch.object(scan, "_anthropic_client", return_value=client):
+        return scan.parse_search_query(query, **kwargs)
 
 
 def test_an_artist_only_query_returns_no_album():
-    client = Mock()
-    client.messages.create.return_value = _claude_response(
-        {"artist": "Jorge Ben", "album": None})
-
-    with patch.object(scan, "_anthropic_client", return_value=client):
-        assert scan.parse_search_query("jorge ben") == {
-            "artist": "Jorge Ben", "album": None}
+    parsed = _parse(FakeClaude(response(answer(artist_only="Jorge Ben"))), "jorge ben")
+    assert (parsed["artist"], parsed["album"], parsed["records"]) == ("Jorge Ben", None, [])
 
 
-def test_a_query_naming_both_returns_both():
-    client = Mock()
-    client.messages.create.return_value = _claude_response(
-        {"artist": "Milton Nascimento", "album": "Clube da Esquina"})
-
-    with patch.object(scan, "_anthropic_client", return_value=client):
-        assert scan.parse_search_query("clube da esquina") == {
-            "artist": "Milton Nascimento", "album": "Clube da Esquina"}
+def test_a_query_about_a_record_returns_the_record():
+    parsed = _parse(FakeClaude(response(answer(
+        record("Milton Nascimento", "Clube da Esquina", year="1972"),
+        artist_only=None))), "clube da esquina")
+    assert (parsed["artist"], parsed["album"]) == ("Milton Nascimento", "Clube da Esquina")
+    assert parsed["records"][0]["year"] == "1972"
 
 
-def test_uses_haiku_and_sends_no_effort():
-    client = Mock()
-    client.messages.create.return_value = _claude_response(
-        {"artist": "Rita Lee", "album": None})
+def test_the_prompt_counts_live_albums_and_compilations_as_records():
+    client = FakeClaude(response(answer(artist_only="Rita Lee")))
+    _parse(client, "rita lee")
+    assert "Live albums, compilations" in client.calls[0]["system"]
 
-    with patch.object(scan, "_anthropic_client", return_value=client):
-        scan.parse_search_query("rita lee")
 
-    kwargs = client.messages.create.call_args.kwargs
-    assert kwargs["model"] == "claude-haiku-4-5"
-    # output_config.effort 400s on Haiku 4.5 — see the comment at scan.py:645.
-    assert "effort" not in kwargs["output_config"]
+def test_a_correction_goes_along_with_the_query():
+    client = FakeClaude(response(answer(record("A", "B"), artist_only=None)))
+    _parse(client, "jimmy cliff", hint="the live one",
+           rejected=[{"artist": "Jimmy Cliff", "album_name": "Wonderful World"}])
+    text = client.calls[0]["messages"][0]["content"][0]["text"]
+    assert text.startswith("jimmy cliff")
+    assert "the live one" in text and "Wonderful World" in text
 
 
 def test_records_usage_for_the_ledger():
-    client = Mock()
-    response = _claude_response({"artist": "Criolo", "album": None})
-    response.usage = Mock(input_tokens=180, output_tokens=40)
-    client.messages.create.return_value = response
-
     spent = []
-    with patch.object(scan, "_anthropic_client", return_value=client):
-        scan.parse_search_query("criolo", usage_out=spent)
-
-    assert spent == [{"model": "claude-haiku-4-5",
-                      "input_tokens": 180, "output_tokens": 40}]
+    _parse(FakeClaude(response(answer(artist_only="Criolo"), used=usage(180, 40))),
+           "criolo", usage_out=spent)
+    assert spent == [{"model": scan.VISION_MODEL, "input_tokens": 180, "output_tokens": 40}]
 
 
 def test_an_empty_query_is_rejected_without_calling_the_api():
-    client = Mock()
-    with patch.object(scan, "_anthropic_client", return_value=client):
-        with pytest.raises(ValueError):
-            scan.parse_search_query("   ")
-    client.messages.create.assert_not_called()
+    client = FakeClaude()
+    with pytest.raises(ValueError):
+        _parse(client, "   ")
+    assert client.calls == []
 
 
-def test_an_artistless_answer_is_rejected():
-    """Nothing downstream can act on a parse with no artist in it."""
-    client = Mock()
-    client.messages.create.return_value = _claude_response(
-        {"artist": None, "album": None})
-
-    with patch.object(scan, "_anthropic_client", return_value=client):
-        with pytest.raises(ValueError):
-            scan.parse_search_query("asdfghjkl")
+def test_an_answer_naming_nothing_is_rejected():
+    with pytest.raises(ValueError):
+        _parse(FakeClaude(response(answer(artist_only=None))), "asdfghjkl")
 
 
 def test_a_response_that_violates_the_schema_is_rejected_cleanly():
-    """Structured output should make this impossible; classify_genre still
-    re-checks, and so does this."""
-    client = Mock()
-    client.messages.create.return_value = _claude_response(
-        {"artist": ["Jorge", "Ben"], "album": 1971})
+    with pytest.raises(ValueError):
+        _parse(FakeClaude(response({"records": "x", "note": 3, "artist_only": ["Jorge"]})),
+               "jorge ben")
 
-    with patch.object(scan, "_anthropic_client", return_value=client):
-        with pytest.raises(ValueError):
-            scan.parse_search_query("jorge ben")
+
+def test_a_discography_from_claude_keeps_more_than_three():
+    rows = [record("Obscure", f"LP {i}") for i in range(20)]
+    with patch.object(scan, "_anthropic_client",
+                      return_value=FakeClaude(response(answer(*rows)))):
+        assert len(scan.suggest_discography("Obscure", [])) == scan.MAX_DISCOGRAPHY
+
+
+def test_a_discography_that_fails_is_empty_not_an_error():
+    with patch.object(scan, "_anthropic_client", side_effect=RuntimeError("no key")):
+        assert scan.suggest_discography("Obscure", []) == []

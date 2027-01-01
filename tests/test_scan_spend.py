@@ -29,9 +29,15 @@ def client():
         yield test_client
 
 
+@pytest.fixture(autouse=True)
+def _cover_offline():
+    with patch.object(app_module.scan, "fetch_cover", return_value=None):
+        yield
+
+
 def _spending_extract(tokens_in=1000, tokens_out=200):
     """Stand-in for extract_from_image that bills like the real one."""
-    def extract(image, genres, usage_out=None):
+    def extract(image, genres, usage_out=None, **_):
         if usage_out is not None:
             usage_out.append({"model": "claude-sonnet-5",
                               "input_tokens": tokens_in, "output_tokens": tokens_out})
@@ -58,6 +64,20 @@ def test_a_photo_scan_records_what_it_spent(client):
     assert rows[0].input_tokens == 1000
     assert rows[0].output_tokens == 200
     assert rows[0].cost_usd == pricing.cost_usd("claude-sonnet-5", 1000, 200)
+
+
+def test_web_searches_are_charged_on_top_of_the_tokens(client):
+    def extract(image, genres, usage_out=None, **_):
+        usage_out.append({"model": "claude-sonnet-5", "input_tokens": 1000,
+                          "output_tokens": 200, "searches": 2})
+        return SLEEVE
+
+    with patch.object(app_module.scan, "extract_from_image", side_effect=extract), \
+         patch.object(app_module.scan, "lookup_musicbrainz", return_value=[]):
+        client.post("/api/scan", json={"image": "data:image/jpeg;base64,x"})
+
+    assert _rows()[0].cost_usd == pytest.approx(
+        pricing.cost_usd("claude-sonnet-5", 1000, 200) + 2 * pricing.WEB_SEARCH_USD)
 
 
 def test_a_spotify_scan_records_its_genre_call(client):

@@ -123,7 +123,7 @@ def test_unreachable_musicbrainz_is_a_skip_not_an_error(client):
                                  json={"image": "data:image/jpeg;base64,x"}))
     assert not [e for e, _ in got if e == "error"]
     assert ("step", {"id": "mb", "state": "skip",
-                     "detail": "MusicBrainz unavailable — no year or alternates"}) in got
+                     "detail": "MusicBrainz unavailable — no alternates"}) in got
     assert got[-1][0] == "done"
     assert got[-1][1]["lookup_failed"] is True
 
@@ -183,7 +183,7 @@ def test_spend_lands_in_the_database_while_streaming():
     actually appends a call, forcing a real ScanSpend row through the
     generator mid-stream.
     """
-    def spending_extract(image, genres, usage_out=None):
+    def spending_extract(image, genres, usage_out=None, **_):
         if usage_out is not None:
             usage_out.append({"model": "claude-sonnet-5",
                               "input_tokens": 1000, "output_tokens": 200})
@@ -287,9 +287,9 @@ def test_search_json_path_is_untouched_without_the_accept_header(client):
 
 
 def test_search_unreachable_musicbrainz_is_an_error_not_a_skip(client):
-    """Unlike /api/scan, an unreachable MusicBrainz is fatal for a search —
-    there is no sleeve photo to fall back on, so this must be an "error"
-    event carrying 502, and no stage may report "skip" on the way there."""
+    """With MusicBrainz down and nothing from Claude either (no API key here),
+    there is nothing to show, so this must be an "error" event carrying 502,
+    and no stage may report "skip" on the way there."""
     with patch.object(app_module.scan, "parse_search_query",
                       return_value={"artist": "Jorge Ben", "album": None}), \
          patch.object(app_module.scan, "lookup_artist",
@@ -326,7 +326,7 @@ def test_search_spend_is_banked_even_when_the_client_never_reads_the_stream(clie
     moved out of the generator's finally — see the backend report for that
     evidence.
     """
-    def spending_parse(query, usage_out=None):
+    def spending_parse(query, usage_out=None, **_):
         if usage_out is not None:
             usage_out.append({"model": "claude-haiku-4-5",
                               "input_tokens": 50, "output_tokens": 10})

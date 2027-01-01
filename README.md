@@ -10,7 +10,7 @@ and Claude doing the tedious data entry.
 ## Features
 
 - **Collection and wishlist:** search, filters, saved views, sorting, grouping into "crates", grid, list, or a box of sleeves you dig through.
-- **Add a record from a photo:** snap the cover and Claude identifies it, restricted to the app's genre list. Or paste a Spotify link.
+- **Add a record from a photo:** snap the cover and Claude identifies it, searching the web when it is not sure and offering a few options when in doubt. Or paste a Spotify link.
 - **Spotify playlists from filters:** for example "liked songs from 70s jazz records bought in São Paulo". Each sync adds and removes tracks so the playlist mirrors the collection.
 - **Stand-ins:** for records that aren't on Spotify, the app builds a private playlist by searching each track by title and artist.
 - **Wishlist from a playlist:** Claude names each song's studio album, and MusicBrainz confirms a vinyl pressing exists.

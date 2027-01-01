@@ -181,7 +181,7 @@ def test_an_unparseable_query_is_400(client):
 
 def test_spend_is_banked_even_when_musicbrainz_dies_afterwards(client):
     """The Claude call was billed the moment it returned."""
-    def spend(query, usage_out=None):
+    def spend(query, usage_out=None, **_):
         usage_out.append({"model": "claude-haiku-4-5",
                           "input_tokens": 100, "output_tokens": 20})
         return {"artist": "Jorge Ben", "album": None}
@@ -281,3 +281,67 @@ def test_the_vinyl_confirmation_is_banked_as_search_spend(client):
     with app_module.app.app_context():
         rows = app_module.ScanSpend.query.filter_by(source="search").all()
     assert sum(r.input_tokens for r in rows) == 200
+
+
+# ── a record named outright ─────────────────────────────────────────────────
+
+CLIFF = {"artist": "Jimmy Cliff", "album_name": "In Concert: The Best of Jimmy Cliff",
+         "year": "1976", "country": "JM", "genre": "Reggae", "label": None,
+         "catalog_number": None, "confidence": "sure"}
+
+
+def _named(client, artist=None, rows=(), **overrides):
+    defaults = {
+        "parse_search_query": {"return_value": {
+            "artist": "Jimmy Cliff", "album": CLIFF["album_name"],
+            "records": [dict(CLIFF)], "note": None}},
+        "lookup_artist": {"return_value": artist},
+        "lookup_discography": {"return_value": [dict(r) for r in rows]},
+        "search_covers": {},
+    }
+    patches = [patch.object(scan, name, **kw)
+               for name, kw in {**defaults, **overrides}.items()]
+    for p in patches:
+        p.start()
+    try:
+        return client.post("/api/search", json={"query": "jimmy cliff in concert"})
+    finally:
+        for p in reversed(patches):
+            p.stop()
+
+
+def test_a_record_musicbrainz_does_not_have_is_still_found(client):
+    body = _named(client).get_json()
+    [only] = body["results"]
+    assert (only["album_name"], only["year"], only["genre"]) == (
+        CLIFF["album_name"], "1976", "Reggae")
+
+
+def test_musicbrainz_down_is_survivable_when_claude_knows_the_record(client):
+    res = _named(client, lookup_artist={"side_effect": scan.MusicBrainzUnavailable("busy")})
+    assert res.status_code == 200
+    assert len(res.get_json()["results"]) == 1
+
+
+def test_the_record_asked_for_comes_first_pressing_or_not(client):
+    """A catalogued pressing sorts ahead of the rest, never ahead of the answer."""
+    body = _named(client, artist={"mbid": "a", "name": "Jimmy Cliff", "country": "JM"},
+                  rows=[{"mbid": "m9", "year": "1969", "artist": "Jimmy Cliff",
+                         "credited": "Jimmy Cliff", "canonical": "Jimmy Cliff",
+                         "album_name": "Jimmy Cliff", "type": "Album", "country": "JM",
+                         "label": None}],
+                  vinyl_rgids_for_artist={"return_value": {"m9"}}).get_json()
+    assert [r["album_name"] for r in body["results"]] == [CLIFF["album_name"], "Jimmy Cliff"]
+
+
+def test_an_artist_musicbrainz_lacks_gets_a_discography_from_claude(client):
+    with patch.object(scan, "parse_search_query", return_value={
+            "artist": "Jimmy Cliff", "album": None, "records": [], "note": None}), \
+         patch.object(scan, "lookup_artist", return_value=None), \
+         patch.object(scan, "suggest_discography", return_value=[dict(CLIFF)]) as suggest, \
+         patch.object(scan, "search_covers"):
+        body = client.post("/api/search", json={"query": "jimmy cliff"}).get_json()
+
+    assert suggest.call_args.args[0] == "Jimmy Cliff"
+    assert body["artist"] == "Jimmy Cliff"
+    assert len(body["results"]) == 1

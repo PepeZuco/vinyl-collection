@@ -512,8 +512,56 @@ def lookup_artist(name: str) -> dict | None:
             "country": best.get("country")}
 
 
+# Mixtapes, DJ mixes and remixes are never wanted: MusicBrainz returns every
+# score-100 group in arbitrary order, so for an artist with more than
+# MB_SEARCH_LIMIT of them the limit cuts at random. Measured live, The Weeknd
+# has 56 matches without these exclusions (40 came back, all mixtapes, none of
+# Starboy / After Hours / Dawn FM) and 12 with them.
+_NOT_RECORDS = (" AND -secondarytype:Mixtape\\/Street"
+                " AND -secondarytype:DJ-mix AND -secondarytype:Remix")
+
+# Live albums and compilations shown under an artist's studio albums. They are
+# records like any other, but a famous name has hundreds of them, so they are
+# asked for apart, where they cannot push the studio albums out of the limit,
+# and the ones issued most often are kept.
+MB_EXTRAS_FETCHED = 100
+MB_EXTRAS_SHOWN = 20
+
+
+def _group_type(group: dict) -> str | None:
+    """What the card calls it: "Live", "Compilation", else the primary type."""
+    secondary = group.get("secondary-types") or []
+    for kind in ("Live", "Compilation"):
+        if kind in secondary:
+            return kind
+    return group.get("primary-type")
+
+
+def _live_and_compilations(mbid: str) -> list[dict]:
+    """An artist's live albums and compilations, the most-issued ones only.
+
+    Never raises: the studio albums are already in hand, and losing them to a
+    busy MusicBrainz over the extras would be a bad trade.
+    """
+    query = (f"arid:{mbid} AND primarytype:Album AND status:official"
+             " AND (secondarytype:Compilation OR secondarytype:Live)"
+             + _NOT_RECORDS)
+    try:
+        payload = _mb_get("/release-group/", {"query": query,
+                                              "limit": MB_EXTRAS_FETCHED})
+    except MusicBrainzUnavailable:
+        logger.warning("No live albums or compilations for %s", mbid)
+        return []
+    groups = (payload or {}).get("release-groups") or []
+    groups.sort(key=lambda g: -(g.get("count") or 0))
+    return groups[:MB_EXTRAS_SHOWN]
+
+
 def lookup_discography(mbid: str, album: str | None = None) -> list[dict]:
-    """Release groups for one artist, chronological, undated last.
+    """Release groups for one artist: studio albums, then live and compilations.
+
+    Chronological inside each, undated last. With an `album`, the groups of any
+    kind whose title matches it.
 
     Rows match lookup_musicbrainz's shape so the client renders them with the
     same card, plus `credited`/`canonical` for duplicate matching.
@@ -525,52 +573,60 @@ def lookup_discography(mbid: str, album: str | None = None) -> list[dict]:
     if not mbid:
         return []
 
-    # Mixtapes, DJ mixes and remixes are excluded too: MusicBrainz returns
-    # every score-100 group in arbitrary order, so for an artist with more than
-    # MB_SEARCH_LIMIT of them the limit cuts at random. Measured live, The
-    # Weeknd has 56 matches without these exclusions (40 came back, all
-    # mixtapes, none of Starboy / After Hours / Dawn FM) and 12 with them.
-    query = (f"arid:{mbid} AND primarytype:Album"
-             " AND -secondarytype:Compilation AND -secondarytype:Live"
-             " AND -secondarytype:Mixtape\\/Street"
-             " AND -secondarytype:DJ-mix AND -secondarytype:Remix")
+    query = f"arid:{mbid} AND primarytype:Album"
     if album:
-        query += f" AND releasegroup:({_lucene_escape(album)})"
+        # Any kind of album: somebody asking for "Live at Carnegie Hall" by
+        # name used to be told it did not exist.
+        query += _NOT_RECORDS + f" AND releasegroup:({_lucene_escape(album)})"
+    else:
+        query += (" AND -secondarytype:Compilation AND -secondarytype:Live"
+                  + _NOT_RECORDS)
 
     payload = _mb_get("/release-group/", {"query": query,
                                           "limit": MB_SEARCH_LIMIT})
     groups = (payload or {}).get("release-groups") or []
+    if album:
+        # releasegroup:(a b c) is an OR over the words, so without this "Live at
+        # Carnegie Hall" brings back everything the artist did live.
+        extras = []
+        groups = [g for g in groups if _title_match(
+            album, g.get("title") or "", "") >= MB_MIN_TITLE_MATCH] or groups
+    else:
+        extras = _live_and_compilations(mbid)
 
-    rows = []
     country_cache: dict = {}
-    for group in groups:
-        credit = (group.get("artist-credit") or [{}])[0]
-        artist = credit.get("artist") or {}
-        canonical = artist.get("name") or ""
-        # The name printed on THIS release. MusicBrainz canonicalises the
-        # artist ("Jorge Ben Jor") but the sleeve — and the collection — say
-        # "Jorge Ben". Using the canonical name here would split the artist
-        # across two crates on the shelf and defeat find_duplicate.
-        credited = credit.get("name") or canonical
-        released = group.get("first-release-date") or ""
-        rows.append({
-            "mbid": group.get("id"),
-            "year": released[:4] if len(released) >= 4 else None,
-            "country": _artist_country(artist.get("id"), country_cache)
-                       if artist.get("id") else None,
-            "label": None,
-            "artist": credited,
-            "credited": credited,
-            "canonical": canonical,
-            "album_name": group.get("title") or "",
-            "type": group.get("primary-type"),
-        })
 
-    # Chronological, with undated groups last rather than first: "" sorts
-    # before every real year, and a compilation MusicBrainz never dated is not
-    # what the collector is looking for at the top of the grid.
-    rows.sort(key=lambda r: (r["year"] is None, r["year"] or ""))
-    return rows
+    def rows_for(found: list[dict]) -> list[dict]:
+        rows = []
+        for group in found:
+            credit = (group.get("artist-credit") or [{}])[0]
+            artist = credit.get("artist") or {}
+            canonical = artist.get("name") or ""
+            # The name printed on THIS release. MusicBrainz canonicalises the
+            # artist ("Jorge Ben Jor") but the sleeve — and the collection — say
+            # "Jorge Ben". Using the canonical name here would split the artist
+            # across two crates on the shelf and defeat find_duplicate.
+            credited = credit.get("name") or canonical
+            released = group.get("first-release-date") or ""
+            rows.append({
+                "mbid": group.get("id"),
+                "year": released[:4] if len(released) >= 4 else None,
+                "country": _artist_country(artist.get("id"), country_cache)
+                           if artist.get("id") else None,
+                "label": None,
+                "artist": credited,
+                "credited": credited,
+                "canonical": canonical,
+                "album_name": group.get("title") or "",
+                "type": _group_type(group),
+            })
+        # Chronological, with undated groups last rather than first: "" sorts
+        # before every real year, and a compilation MusicBrainz never dated is
+        # not what the collector is looking for at the top of the grid.
+        rows.sort(key=lambda r: (r["year"] is None, r["year"] or ""))
+        return rows
+
+    return rows_for(groups) + rows_for(extras)
 
 
 COVER_TIMEOUT = 4.0
@@ -596,7 +652,7 @@ def _itunes_artwork_url(artist: str, album: str) -> str | None:
     try:
         response = requests.get(
             "https://itunes.apple.com/search",
-            params={"term": f"{artist} {album}", "entity": "album", "limit": 1},
+            params={"term": f"{artist} {album}", "entity": "album", "limit": 5},
             timeout=COVER_TIMEOUT,
         )
         results = response.json().get("results") or []
@@ -605,9 +661,15 @@ def _itunes_artwork_url(artist: str, album: str) -> str | None:
             "iTunes artwork lookup failed for %r / %r", artist, album, exc_info=True
         )
         return None
-    if not results:
-        return None
-    art = results[0].get("artworkUrl100")
+    # iTunes answers with its nearest guess when it does not have the album, and
+    # that guess is another record's sleeve. No cover beats the wrong one.
+    hit = next((r for r in results
+                if _title_match(album, r.get("collectionName") or "", artist)
+                >= MB_MIN_TITLE_MATCH
+                and (_title_words(artist) - _GENERIC_WORDS
+                     & _title_words(r.get("artistName"))
+                     or _title_words(artist) == {"various", "artists"})), None)
+    art = (hit or {}).get("artworkUrl100")
     return art.replace("100x100bb", "600x600bb") if art else None
 
 
@@ -672,16 +734,81 @@ def search_covers(rows: list[dict]) -> None:
             row["cover_data"] = cover
 
 
-VISION_MODEL = "claude-sonnet-5"
+# Identifying a record is the one call here that needs knowledge rather than
+# reading, so it gets the strongest model. The first version asked a smaller one
+# to report only what was printed and to return null otherwise, and the scan
+# came back empty on records the same model family names at a glance in a chat.
+VISION_MODEL = "claude-opus-5-6"
 GENRE_MODEL = "claude-haiku-4-5"
 
-_SLEEVE_SYSTEM = (
-    "You read record sleeves. Report only what is printed on the image.\n"
-    "Rules:\n"
-    "1. If a field is not legible, return null. Never guess.\n"
-    "2. Never infer or recall the release year or the country. Those are "
-    "looked up from a music database afterwards. Reporting a year printed "
-    "on the sleeve would give a pressing date, which is wrong here."
+# "direct" turns off the tool's result filtering, which runs inside a code
+# sandbox: a lookup of one record does not need it and the sandbox is slower.
+_WEB_SEARCH = {"type": "web_search_20260318", "name": "web_search",
+               "max_uses": 2, "allowed_callers": ["direct"]}
+
+# Seconds one identification may take, with the web and without. Together with
+# the MusicBrainz half they have to fit inside gunicorn's --timeout: a worker
+# over it is killed and the scan, already billed, is lost.
+IDENTIFY_WEB_SECONDS = 60
+IDENTIFY_PLAIN_SECONDS = 30
+
+# A turn that stops to let the web search run on is resumed, but not forever.
+_MAX_RESUMES = 3
+
+# Unsure means "one of these", not "here is a list".
+MAX_IDENTIFIED = 3
+MAX_DISCOGRAPHY = 12
+
+_CONFIDENCE = ("sure", "likely", "guess")
+
+_RECORD_RULES = (
+    "You identify vinyl records for a collector's catalogue.\n"
+    "Use everything you have: the text on the sleeve, the artwork, the label, "
+    "the catalogue number, and what you know about music. Lettering you cannot "
+    "read does not stop you from naming a sleeve you recognise.\n\n"
+    "When you are not sure which record it is, or do not know its year, "
+    "search the web before answering. When you are sure, answer straight away.\n\n"
+    "How to fill each record:\n"
+    "- artist: as credited on the record. For a compilation or soundtrack by "
+    "several artists, write \"Various Artists\".\n"
+    "- album_name: the title as printed, without edition notes.\n"
+    "- year: when the album first came out, not when this copy was pressed.\n"
+    "- country: the artist's home country as a two-letter ISO code, not where "
+    "this copy was pressed.\n"
+    "- label and catalog_number: of this copy, when you can read them; "
+    "otherwise null.\n"
+    "- confidence: \"sure\" when you would bet on it, \"likely\" when it "
+    "probably is, \"guess\" when it only might be.\n"
+    "Use null for a detail you do not know.\n\n"
+    "If you are sure, give that one record. If you are not, give up to three "
+    "real records it could be, most likely first; a guess marked as one is "
+    "more useful to the collector than an empty answer. Every record must be "
+    "one that exists.\n\n"
+    "note: one short sentence in English for the collector, only when "
+    "something is uncertain; otherwise null."
+)
+
+_SLEEVE_SYSTEM = _RECORD_RULES + (
+    "\n\nThe collector sends a photo: usually the front cover, sometimes the "
+    "back, the spine, the centre label or a price tag. If it does not show a "
+    "record at all, return no records."
+)
+
+_SEARCH_SYSTEM = _RECORD_RULES + (
+    "\n\nThe collector types what they are looking for, often loosely or "
+    "misspelt, in any language.\n"
+    "- If it names only an artist, put the artist's usual spelling in "
+    "artist_only and return no records: the discography is looked up "
+    "elsewhere.\n"
+    "- Otherwise set artist_only to null and identify the record. Live albums, "
+    "compilations and soundtracks count as much as studio albums."
+)
+
+_DISCOGRAPHY_SYSTEM = _RECORD_RULES + (
+    "\n\nThis time the collector wants to browse one artist, and the usual "
+    "music database could not help. Ignore the limit of three: list up to "
+    f"{MAX_DISCOGRAPHY} of the artist's albums that came out on vinyl, best "
+    "known first, live albums and compilations included."
 )
 
 
@@ -708,28 +835,44 @@ def _record_usage(usage_out, model: str, response) -> None:
     if not isinstance(input_tokens, int) or not isinstance(output_tokens, int):
         logger.warning("No countable usage on the %s response", model)
         return
-    usage_out.append({"model": model, "input_tokens": input_tokens,
-                      "output_tokens": output_tokens})
+    call = {"model": model, "input_tokens": input_tokens,
+            "output_tokens": output_tokens}
+    # Web searches are billed per search, on top of the tokens.
+    searches = getattr(getattr(usage, "server_tool_use", None),
+                       "web_search_requests", None)
+    if isinstance(searches, int) and searches > 0:
+        call["searches"] = searches
+    usage_out.append(call)
 
 
-def _sleeve_schema(genres: list[str]) -> dict:
+def _record_schema(genres: list[str], with_artist_only: bool = False) -> dict:
     nullable_string = {"type": ["string", "null"]}
-    return {
-        "type": "object",
-        "properties": {
-            "artist": nullable_string,
-            "album_name": nullable_string,
-            # anyOf, NOT {"type": ["string","null"], "enum": genres}: `type` and
-            # `enum` are ANDed, so null would fail the enum and be unreachable,
-            # forcing the model to invent a genre it was told to omit.
-            "genre": {"anyOf": [{"type": "string", "enum": genres},
-                                {"type": "null"}]},
-            "label": nullable_string,
-            "catalog_number": nullable_string,
-        },
-        "required": ["artist", "album_name", "genre", "label", "catalog_number"],
-        "additionalProperties": False,
+    fields = {
+        "artist": nullable_string,
+        "album_name": nullable_string,
+        "year": nullable_string,
+        "country": nullable_string,
+        # anyOf, NOT {"type": ["string","null"], "enum": genres}: `type` and
+        # `enum` are ANDed, so null would fail the enum and be unreachable,
+        # forcing the model to invent a genre it was told to omit.
+        "genre": {"anyOf": [{"type": "string", "enum": genres},
+                            {"type": "null"}]},
+        "label": nullable_string,
+        "catalog_number": nullable_string,
+        "confidence": {"type": "string", "enum": list(_CONFIDENCE)},
     }
+    # No maxItems on the list: structured outputs reject it. The prompt states
+    # the limit and _clean_records enforces it.
+    top = {
+        "records": {"type": "array", "items": {
+            "type": "object", "properties": fields,
+            "required": list(fields), "additionalProperties": False}},
+        "note": nullable_string,
+    }
+    if with_artist_only:
+        top["artist_only"] = nullable_string
+    return {"type": "object", "properties": top, "required": list(top),
+            "additionalProperties": False}
 
 
 def _media_type_and_data(data_uri: str) -> tuple[str, str]:
@@ -738,47 +881,168 @@ def _media_type_and_data(data_uri: str) -> tuple[str, str]:
     return media_type, payload
 
 
-def extract_from_image(image_data_uri: str, genres: list[str],
-                       usage_out: list | None = None) -> dict:
-    """Read artist, album, genre, label and catalog number off a sleeve photo.
+def _text(value) -> str | None:
+    """A model-supplied string, trimmed, or None for anything else."""
+    if not isinstance(value, str):
+        return None
+    return " ".join(value.split()) or None
 
-    Pass ``usage_out`` to have this call's token counts appended to it.
+
+def _clean_records(raw, genres: list[str], limit: int) -> list[dict]:
+    """The model's records, with every field either well-formed or None.
+
+    The schema constrains shape, not sense: a year can still arrive as "c.1974"
+    and a country as "Brazil", and both go straight into the form.
     """
-    client = _anthropic_client()
-    media_type, data = _media_type_and_data(image_data_uri)
+    records = []
+    for row in raw if isinstance(raw, list) else []:
+        if not isinstance(row, dict):
+            continue
+        record = {key: _text(row.get(key)) for key in
+                  ("artist", "album_name", "label", "catalog_number")}
+        if not record["artist"] and not record["album_name"]:
+            continue
+        year = re.search(r"(?:19|20)\d\d", str(row.get("year") or ""))
+        country = (_text(row.get("country")) or "").upper()
+        confidence = row.get("confidence")
+        record["year"] = year.group(0) if year else None
+        record["country"] = country if re.fullmatch(r"[A-Z]{2}", country) else None
+        record["genre"] = row.get("genre") if row.get("genre") in genres else None
+        record["confidence"] = confidence if confidence in _CONFIDENCE else "guess"
+        records.append(record)
+    return records[:limit]
 
-    response = client.messages.create(
-        model=VISION_MODEL,
-        # Sonnet 5 runs adaptive thinking whenever `thinking` is omitted, and
-        # thinking tokens come out of max_tokens. A tight ceiling can be spent
-        # entirely on thinking, leaving no text block to parse. 16000 is the
-        # documented default for non-streaming requests: a ceiling, not a spend.
-        max_tokens=16000,
-        system=_SLEEVE_SYSTEM,
-        output_config={"effort": "low",
-                       "format": {"type": "json_schema",
-                                  "schema": _sleeve_schema(genres)}},
-        messages=[{
-            "role": "user",
-            "content": [
-                {"type": "image",
-                 "source": {"type": "base64", "media_type": media_type, "data": data}},
-                {"type": "text", "text": "Read this record sleeve."},
-            ],
-        }],
-    )
-    # Recorded before the response is parsed, not after: the call was billed
-    # the moment it came back, and a parse failure below must not lose the row.
-    _record_usage(usage_out, VISION_MODEL, response)
 
-    # output_config.format guarantees valid JSON only when the call succeeds;
-    # truncation or an unexpected response shape must not escape as an opaque
-    # StopIteration or JSONDecodeError.
+class _TookTooLong(Exception):
+    """An identification ran past its time budget."""
+
+
+def _ask_claude(client, system: str, content: list, schema: dict, effort: str,
+                web: bool, usage_out: list | None, on_progress) -> dict:
+    """One identification, resumed for as long as the web search needs."""
+    messages = [{"role": "user", "content": content}]
+    request = {
+        "model": VISION_MODEL,
+        # A ceiling, not a spend: thinking comes out of it too, and a tight one
+        # can be used up before there is any answer to parse.
+        "max_tokens": 16000,
+        "system": system,
+        "output_config": {"effort": effort,
+                          "format": {"type": "json_schema", "schema": schema}},
+    }
+    seconds = IDENTIFY_PLAIN_SECONDS
+    if web:
+        seconds = IDENTIFY_WEB_SECONDS
+        request["tools"] = [_WEB_SEARCH]
+        # A nude or violent sleeve can trip the model's safety check; this has
+        # another model answer instead of the scan coming back refused.
+        request["betas"] = ["server-side-fallback-2026-07-01"]
+        request["fallbacks"] = "default"
+    deadline = time.monotonic() + seconds
+
+    response = None
+    for _ in range(_MAX_RESUMES + 1):
+        # Streamed so that a search can be reported while it runs, and so the
+        # time budget is checked as events arrive instead of after the fact.
+        with client.beta.messages.stream(messages=messages, timeout=seconds,
+                                         **request) as stream:
+            for event in stream:
+                if time.monotonic() > deadline:
+                    _record_usage(usage_out, VISION_MODEL,
+                                  stream.current_message_snapshot)
+                    raise _TookTooLong()
+                block = getattr(event, "content_block", None)
+                if (on_progress and event.type == "content_block_start"
+                        and getattr(block, "type", None) == "server_tool_use"):
+                    on_progress("searching the web")
+            response = stream.get_final_message()
+        # Recorded before the response is parsed, not after: the call was billed
+        # the moment it came back, and a parse failure must not lose the row.
+        _record_usage(usage_out, VISION_MODEL, response)
+        if response.stop_reason != "pause_turn":
+            break
+        messages = messages + [{"role": "assistant", "content": response.content}]
+
+    if response.stop_reason != "end_turn":
+        raise RuntimeError(f"Claude stopped early ({response.stop_reason})")
+    # The LAST text block: with a search in the turn, an earlier one can hold
+    # whatever was written around it.
+    texts = [b.text for b in response.content if b.type == "text"]
     try:
-        text = next(b.text for b in response.content if b.type == "text")
-        return json.loads(text)
-    except (StopIteration, ValueError) as e:
-        raise RuntimeError(f"Could not parse sleeve extraction response: {e}") from e
+        answer = json.loads(texts[-1])
+    except (IndexError, ValueError) as e:
+        raise RuntimeError(f"Could not parse Claude's answer: {e}") from e
+    if not isinstance(answer, dict):
+        raise RuntimeError("Could not parse Claude's answer")
+    return answer
+
+
+def _identify(system: str, content: list, schema: dict, effort: str,
+              usage_out: list | None, on_progress=None) -> dict:
+    """Ask with the web at hand; if that fails, ask again without it.
+
+    The second call is what keeps a scan working when the search tool is off
+    for the account, is down, or is slow. Anything that would fail the same way
+    twice (a bad key, no credit, a rate limit) is not worth a second wait.
+    """
+    client = _anthropic_client().with_options(max_retries=1)
+    try:
+        return _ask_claude(client, system, content, schema, effort, True,
+                           usage_out, on_progress)
+    except (anthropic.AuthenticationError, anthropic.PermissionDeniedError,
+            anthropic.RateLimitError):
+        raise
+    except (anthropic.APIError, _TookTooLong, RuntimeError):
+        logger.warning("Identification with web search failed, retrying without",
+                       exc_info=True)
+    if on_progress:
+        on_progress("answering without the web")
+    try:
+        return _ask_claude(client, system, content, schema, "low", False,
+                           usage_out, None)
+    except (_TookTooLong, anthropic.APITimeoutError) as e:
+        raise RuntimeError("Claude took too long — try again") from e
+
+
+def _collector_text(hint: str | None, rejected: list | None) -> str:
+    """What the collector added in words, as lines under the question."""
+    lines = []
+    if rejected:
+        lines.append("Already suggested, and the collector says it is none of these:")
+        lines += [f"- {r.get('artist') or '?'} — {r.get('album_name') or '?'}"
+                  for r in rejected]
+    if hint:
+        lines.append(f"The collector, who has the record in hand, says: {hint}")
+    return "\n".join(lines)
+
+
+def extract_from_image(image_data_uri: str, genres: list[str],
+                       usage_out: list | None = None, hint: str | None = None,
+                       rejected: list | None = None, on_progress=None) -> dict:
+    """Identify the record in a photo.
+
+    Returns the best match's fields at the top level, plus `records` (that one
+    first, then the alternatives when Claude is unsure) and `note`. Every field
+    is None and `records` is empty when the photo shows no record.
+
+    `hint` is anything the collector typed along with the photo; `rejected` is
+    what an earlier look suggested and they turned down. Pass ``usage_out`` to
+    have each call's token counts appended to it.
+    """
+    media_type, data = _media_type_and_data(image_data_uri)
+    extra = _collector_text(hint, rejected)
+    answer = _identify(
+        _SLEEVE_SYSTEM,
+        [{"type": "image",
+          "source": {"type": "base64", "media_type": media_type, "data": data}},
+         {"type": "text",
+          "text": "Which record is this?" + (f"\n\n{extra}" if extra else "")}],
+        _record_schema(genres), "medium", usage_out, on_progress)
+    records = _clean_records(answer.get("records"), genres, MAX_IDENTIFIED)
+    best = records[0] if records else dict.fromkeys(
+        ("artist", "album_name", "genre", "label", "catalog_number", "year",
+         "country", "confidence"))
+    return {**best, "records": records, "note": _text(answer.get("note"))}
 
 
 def _genre_schema(genres: list[str]) -> dict:
@@ -907,77 +1171,126 @@ def suggest_tracklist(artist: str, album: str, year: str,
     return {"tracks": tracks, "disc_count": last // 2 + 1}
 
 
-SEARCH_MODEL = "claude-haiku-4-5"
+def parse_search_query(query: str, usage_out: list | None = None,
+                       genres: list[str] | None = None, hint: str | None = None,
+                       rejected: list | None = None, on_progress=None) -> dict:
+    """A loose query to {"artist", "album", "records", "note"}.
 
-_SEARCH_SYSTEM = (
-    "You turn a record collector's loose search into a lookup key.\n"
-    "Rules:\n"
-    "1. Correct obvious misspellings to the artist's usual spelling.\n"
-    "2. If the query names only an album, name the artist who recorded it.\n"
-    "3. If the query names only an artist, return null for the album.\n"
-    "4. Never invent a year, a country, or a list of releases. Those are "
-    "looked up from a music database afterwards."
-)
-
-_SEARCH_SCHEMA = {
-    "type": "object",
-    "properties": {
-        "artist": {"type": ["string", "null"]},
-        "album": {"type": ["string", "null"]},
-    },
-    "required": ["artist", "album"],
-    "additionalProperties": False,
-}
-
-
-def parse_search_query(query: str, usage_out: list | None = None) -> dict:
-    """A loose query to {"artist": str, "album": str | None}.
+    `album` is None and `records` empty when the query names only an artist.
 
     Unlike classify_genre this DOES raise: an unparsed query has no useful
-    degraded form — there is nothing to search MusicBrainz for.
+    degraded form — there is nothing to look up or to show.
     """
     query = (query or "").strip()
     if not query:
         raise ValueError("Type an artist or album name")
 
-    client = _anthropic_client()
-    response = client.messages.create(
-        model=SEARCH_MODEL,
-        max_tokens=256,
-        system=_SEARCH_SYSTEM,
-        output_config={
-            "format": {"type": "json_schema", "schema": _SEARCH_SCHEMA},
-        },
-        messages=[{"role": "user", "content": query}],
-    )
-    _record_usage(usage_out, SEARCH_MODEL, response)
+    genres = genres or []
+    extra = _collector_text(hint, rejected)
+    answer = _identify(
+        _SEARCH_SYSTEM,
+        [{"type": "text", "text": query + (f"\n\n{extra}" if extra else "")}],
+        _record_schema(genres, with_artist_only=True), "low", usage_out, on_progress)
+
+    records = _clean_records(answer.get("records"), genres, MAX_IDENTIFIED)
+    artist_only = _text(answer.get("artist_only"))
+    if records:
+        artist, album = records[0]["artist"], records[0]["album_name"]
+    else:
+        artist, album = artist_only, None
+    if not artist and not album:
+        raise ValueError(f"Couldn't tell what {query!r} means")
+    return {"artist": artist, "album": album, "records": records,
+            "note": _text(answer.get("note"))}
+
+
+def suggest_discography(artist: str, genres: list[str],
+                        usage_out: list | None = None, on_progress=None) -> list[dict]:
+    """An artist's records from Claude, for when MusicBrainz has none to give.
+
+    Never raises: it is already the fallback, and the caller knows what to say
+    about an empty list.
+    """
     try:
-        text = next(b.text for b in response.content if b.type == "text")
-        parsed = json.loads(text)
-    except (StopIteration, ValueError) as e:
-        raise RuntimeError(f"Could not parse the search response: {e}") from e
+        answer = _identify(
+            _DISCOGRAPHY_SYSTEM,
+            [{"type": "text", "text": f"Artist: {artist}"}],
+            _record_schema(genres), "low", usage_out, on_progress)
+    except Exception:
+        logger.warning("No discography from Claude for %r", artist, exc_info=True)
+        return []
+    return _clean_records(answer.get("records"), genres, MAX_DISCOGRAPHY)
 
-    # Second line of defence: even though the schema constrains the model's
-    # output, don't trust it blindly. Verify each field is a string or None;
-    # any schema violation is treated as an absent field, degrading to
-    # ValueError, not AttributeError on .strip().
-    if not isinstance(parsed, dict):
-        parsed = {}
 
-    artist_value = parsed.get("artist")
-    if not isinstance(artist_value, str) and artist_value is not None:
-        artist_value = None
+# ── putting the two sources together ──────────────────────────────────────────
 
-    artist = (artist_value or "").strip()
-    if not artist:
-        raise ValueError(f"Couldn't tell what artist {query!r} means")
+def _bare_title(value: str | None) -> str:
+    return _normalise(_TITLE_TAIL.sub(" ", value or ""))
 
-    album_value = parsed.get("album")
-    if not isinstance(album_value, str) and album_value is not None:
-        album_value = None
 
-    album = (album_value or "").strip() or None
-    return {"artist": artist, "album": album}
+def _same_record(record: dict, row: dict) -> bool:
+    """Whether a MusicBrainz row is the record Claude named.
+
+    The title has to be the same; the artist only has to share a word, because
+    MusicBrainz credits "Jorge Ben Jor" where the sleeve says "Jorge Ben" and a
+    composer where the sleeve says "Various Artists".
+    """
+    title = _bare_title(record.get("album_name"))
+    if not title or _bare_title(row.get("album_name")) != title:
+        return False
+    artist = _title_words(record.get("artist"))
+    if not artist or artist == {"various", "artists"}:
+        return True
+    return bool((artist - _GENERIC_WORDS or artist)
+                & (_title_words(row.get("artist")) | _title_words(row.get("credited"))))
+
+
+def _first_released(record: dict, row: dict) -> str | None:
+    """The year to believe when both sources have one.
+
+    MusicBrainz dates a record by the earliest pressing somebody catalogued,
+    which for a thinly covered one is a reissue, so an earlier year Claude is
+    sure of wins. A later one never does.
+    """
+    ours, theirs = record.get("year"), row.get("year")
+    if ours and theirs:
+        return ours if record.get("confidence") == "sure" and ours < theirs else theirs
+    return theirs or ours
+
+
+def merge_candidates(records: list[dict], rows: list[dict]) -> list[dict]:
+    """Claude's records first, each carrying whatever MusicBrainz adds to it.
+
+    Then the MusicBrainz rows left over. So a record MusicBrainz never heard of
+    is still on screen, and one it does know keeps its mbid, which is what the
+    cover and the pressing lookups need. `identified` marks Claude's own.
+    """
+    left = list(rows)
+    merged = []
+    for record in records:
+        row = next((r for r in left if _same_record(record, r)), None)
+        if row is not None:
+            left.remove(row)
+        known = row or {}
+        merged.append({
+            "mbid": None, "type": None,
+            **known,
+            # Named the way the sleeve does, not the way MusicBrainz does: the
+            # shelf files "Jorge Ben", and "Jorge Ben Jor" would be a second
+            # crate. Its spelling is kept for spotting a duplicate.
+            "artist": record.get("artist") or known.get("artist") or "",
+            "album_name": record.get("album_name") or known.get("album_name") or "",
+            "credited": record.get("artist") or known.get("credited"),
+            "canonical": known.get("canonical") or known.get("artist"),
+            "year": _first_released(record, known),
+            "country": known.get("country") or record.get("country"),
+            "label": record.get("label"),
+            "catalog_number": record.get("catalog_number"),
+            "genre": record.get("genre"),
+            "confidence": record.get("confidence"),
+            "identified": True,
+        })
+    return merged + left
 
 
 # ── was it ever pressed? ──────────────────────────────────────────────────────
@@ -1051,16 +1364,15 @@ def vinyl_rgids(rgids: list) -> set:
 def vinyl_rgids_for_artist(arid: str, wanted: set) -> set:
     """Sweep one artist's vinyl releases page by page, stopping early.
 
-    Restricted to the same albums-only universe lookup_discography draws from:
-    sweeping wider would spend the page budget on pressings of rows nobody can
-    see. Returns whatever it confirmed — a sweep cut short by an unreachable
+    Restricted to the same universe lookup_discography draws from, albums of
+    every kind: sweeping wider would spend the page budget on pressings of rows
+    nobody can see. Returns whatever it confirmed — a sweep cut short by an unreachable
     MusicBrainz keeps what it already had.
     """
     if not arid:
         return set()
 
     query = (f"arid:{arid} AND primarytype:Album"
-             " AND -secondarytype:Compilation AND -secondarytype:Live"
              f" AND {_vinyl_format_clause()}")
     found: set = set()
     for page in range(MB_VINYL_PAGES):

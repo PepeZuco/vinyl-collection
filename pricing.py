@@ -10,8 +10,13 @@ logger = logging.getLogger(__name__)
 
 TOKENS_PER_RATE = 1_000_000
 
+# USD per web search Claude runs while identifying a record ($10 per thousand),
+# on top of the tokens.
+WEB_SEARCH_USD = 0.01
+
 # (input, output) USD per million tokens — Anthropic's standard published rates.
 _STANDARD = {
+    "claude-opus-5-6": (4.00, 20.00),
     "claude-sonnet-5": (3.00, 15.00),
     "claude-haiku-4-5": (1.00, 5.00),
 }

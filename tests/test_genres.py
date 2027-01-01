@@ -128,7 +128,7 @@ def test_the_photo_scan_offers_claude_the_list_not_the_shelf(client):
     client.created.append(rid)
     seen = {}
 
-    def extract(image, genres, usage_out=None):
+    def extract(image, genres, usage_out=None, **_):
         seen["genres"] = genres
         return {"artist": "A", "album_name": "B", "genre": None, "label": None, "catalog_number": None}
 

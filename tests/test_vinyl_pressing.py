@@ -132,16 +132,16 @@ def test_a_sweep_cut_short_keeps_what_it_already_found():
 
 
 def test_the_sweep_searches_the_same_universe_the_discography_came_from():
-    """lookup_discography shows albums, not singles or compilations. Sweeping
-    wider would spend the page budget on pressings of rows nobody can see."""
+    """lookup_discography shows albums of every kind, not singles. Sweeping
+    wider would spend the page budget on pressings of rows nobody can see, and
+    narrower would leave a live album badged as if nobody had pressed it."""
     with patch.object(scan, "_mb_get", return_value=_releases("g1")) as get:
         scan.vinyl_rgids_for_artist("arid-1", {"g1"})
 
     query = get.call_args.kwargs["params"]["query"]
     assert "arid:arid-1" in query
     assert "primarytype:Album" in query
-    assert "-secondarytype:Compilation" in query
-    assert "-secondarytype:Live" in query
+    assert "secondarytype" not in query
     assert scan._vinyl_format_clause() in query
 
 

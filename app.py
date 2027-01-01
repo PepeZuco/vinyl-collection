@@ -1,4 +1,4 @@
-import os, io, base64, csv, json, re, time, uuid, hashlib, hmac, threading, urllib.parse
+import os, io, base64, concurrent.futures, csv, json, queue, re, time, uuid, hashlib, hmac, threading, urllib.parse
 # 64MB per field, not 10: note_images packs every photo on one record into a
 # single field, where the old ceiling (sized for one cover) would reject a
 # photo-heavy row on import — an export that cannot be restored. The whole-upload
@@ -1398,6 +1398,52 @@ def _sse(event, payload):
     """
     return f"event: {event}\ndata: {json.dumps(payload, separators=(',', ':'))}\n\n"
 
+def _with_progress(stage, call):
+    """Run call(on_progress), yielding a step frame for each thing it reports.
+
+    Use with `yield from`, which hands back the call's own result (or raises
+    what it raised). The call goes on a thread because a generator can only
+    yield between calls, and identifying a record is one call of up to a
+    minute: without this the panel would sit still for all of it.
+
+    Closing the generator still waits for the call, so what it spent is in the
+    ledger even when nobody is left to read the answer.
+    """
+    said = queue.Queue()
+    with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+        future = pool.submit(call, said.put)
+        future.add_done_callback(lambda _f: said.put(None))
+        while (detail := said.get()) is not None:
+            yield _sse("step", {"id": stage, "state": "run", "detail": detail})
+        return future.result()
+
+
+def _collector_words(d):
+    """(hint, rejected) from a scan or search request.
+
+    `hint` is what was typed beside the photo or under the results, `rejected`
+    the records already suggested and turned down. Both go into a prompt that
+    is paid for by length, so both are capped.
+    """
+    hint = " ".join(str(d.get("hint") or "").split())[:300]
+    rejected = d.get("rejected")
+    rejected = [
+        {"artist": str(r.get("artist") or "")[:200],
+         "album_name": str(r.get("album_name") or "")[:200]}
+        for r in (rejected if isinstance(rejected, list) else [])
+        if isinstance(r, dict) and (r.get("artist") or r.get("album_name"))
+    ][:12]
+    return hint or None, rejected or None
+
+
+def _confidence_detail(fields):
+    """The name Claude put to the record, and a word when it is not certain."""
+    if not fields.get("artist") and not fields.get("album_name"):
+        return "no record recognised"
+    name = f"{fields.get('artist') or '?'} — {fields.get('album_name') or '?'}"
+    return name if fields.get("confidence") in (None, "sure") else f"{name} (not certain)"
+
+
 @app.route("/api/scan", methods=["POST"])
 @require_auth
 def scan_record():
@@ -1406,6 +1452,7 @@ def scan_record():
     spotify_url = d.get("spotify_url")
     if bool(image) == bool(spotify_url):
         return jsonify({"error": "Provide exactly one of image or spotify_url"}), 400
+    hint, rejected = _collector_words(d)
 
     # Load only the four columns needed. Record.query.all() would pull every
     # cover_data blob — ~31MB across the collection — on every scan.
@@ -1437,11 +1484,12 @@ def scan_record():
         try:
             if image:
                 yield _sse("step", {"id": "vision", "state": "run"})
-                fields = scan.extract_from_image(image, genres, usage_out=spent)
+                fields = yield from _with_progress("vision", lambda say:
+                    scan.extract_from_image(image, genres, usage_out=spent, hint=hint,
+                                            rejected=rejected, on_progress=say))
                 spotify_image = None
                 yield _sse("step", {"id": "vision", "state": "done",
-                                    "detail": f"{fields.get('artist') or '?'} — "
-                                              f"{fields.get('album_name') or '?'}"})
+                                    "detail": _confidence_detail(fields)})
             else:
                 yield _sse("step", {"id": "spotify", "state": "run"})
                 resolved = scan.extract_from_spotify(spotify_url)
@@ -1454,7 +1502,8 @@ def scan_record():
                 yield _sse("step", {"id": "genre", "state": "done", "detail": genre or "—"})
                 fields = {"artist": resolved["artist"],
                           "album_name": resolved["album_name"],
-                          "genre": genre, "label": None, "catalog_number": None}
+                          "genre": genre, "label": None, "catalog_number": None,
+                          "confidence": "sure"}
 
             artist = fields.get("artist") or ""
             album = fields.get("album_name") or ""
@@ -1477,8 +1526,8 @@ def scan_record():
 
             # Caught here rather than by the handlers below, which would
             # answer 502 and throw away a sleeve the vision call already read
-            # and billed for. An unreachable MusicBrainz costs the year, the
-            # country and the alternates — not the identification. It is a
+            # and billed for. An unreachable MusicBrainz costs a second opinion
+            # on the year and the alternates — not the identification. It is a
             # normal, expected outcome that degrades to lookup_failed, never
             # an "error" event.
             #
@@ -1500,13 +1549,24 @@ def scan_record():
                 candidates = []
                 lookup_failed = True
                 yield _sse("step", {"id": "mb", "state": "skip",
-                                    "detail": "MusicBrainz unavailable — no year or alternates"})
+                                    "detail": "MusicBrainz unavailable — no alternates"})
+
+            # MusicBrainz adds to what was identified; it does not get to veto
+            # it. A record it has never heard of is still a card to tap.
+            records = fields.get("records")
+            if records is None:
+                records = [fields] if artist or album else []
+            candidates = scan.merge_candidates(records, candidates)
 
             yield _sse("step", {"id": "cover", "state": "run"})
             for i, candidate in enumerate(candidates):
                 yield _sse("step", {"id": "cover", "state": "run",
                                     "n": i + 1, "of": len(candidates)})
-                candidate["cover_data"] = scan.fetch_cover(candidate, spotify_image)
+                # Spotify was asked about the best match, so its picture is no
+                # use to another record Claude thought this might be.
+                other = i > 0 and candidate.get("identified")
+                candidate["cover_data"] = scan.fetch_cover(
+                    candidate, None if other else spotify_image)
             found = sum(1 for c in candidates if c.get("cover_data"))
             if candidates:
                 yield _sse("step", {"id": "cover", "state": "done",
@@ -1537,13 +1597,22 @@ def scan_record():
             yield _sse("step", {"id": "shelf", "state": "done",
                                 "detail": "already on your shelf" if duplicate
                                           else "not a duplicate"})
+            for candidate in candidates:
+                if candidate.get("identified"):
+                    candidate["duplicate_of"] = _search_duplicate(
+                        candidate, existing)
 
-            year = candidates[0]["year"] if candidates else ""
+            best = candidates[0] if candidates else {}
+            year = best.get("year") or ""
             yield _sse("done", {
                 "source": source,
                 "artist": artist,
                 "album_name": album,
                 "genre": fields.get("genre") or "",
+                "label": fields.get("label") or "",
+                "catalog_number": fields.get("catalog_number") or "",
+                "confidence": fields.get("confidence") or "",
+                "note": fields.get("note") or "",
                 # The album's own verdict, which survives an empty candidate
                 # list — see flag_vinyl above.
                 "vinyl": vinyl,
@@ -1595,7 +1664,7 @@ def scan_record():
 # What one scan costs before any has been measured. Both are replaced by the
 # running average as soon as the ledger has a scan of that source in it, so
 # these only ever show on a fresh collection.
-SEED_ESTIMATE_USD = {"photo": 0.006, "spotify": 0.0004, "search": 0.0005}
+SEED_ESTIMATE_USD = {"photo": 0.03, "spotify": 0.0004, "search": 0.015}
 
 # How many past scans the estimate averages. Short enough that switching model
 # or photo size shows up in the number within a few scans.
@@ -1621,7 +1690,8 @@ def _record_scan_spend(source, spent):
             "input_tokens": call["input_tokens"],
             "output_tokens": call["output_tokens"],
             "cost_usd": pricing.cost_usd(
-                call["model"], call["input_tokens"], call["output_tokens"]),
+                call["model"], call["input_tokens"], call["output_tokens"])
+                + pricing.WEB_SEARCH_USD * call.get("searches", 0),
         } for call in spent])
         db.session.commit()
     except Exception:
@@ -1696,7 +1766,9 @@ def search_records():
     answer differently.
     """
     d = request.get_json(silent=True) or {}
-    query = (d.get("query") or "").strip()
+    query = (d.get("query") or "").strip()[:300]
+    hint, rejected = _collector_words(d)
+    genres = GENRES
 
     rows = db.session.query(
         Record.id, Record.artist, Record.album_name, Record.genre
@@ -1711,45 +1783,65 @@ def search_records():
     def run():
         """The whole pipeline, yielding one frame per stage.
 
-        Unlike /api/scan, an unreachable MusicBrainz is FATAL here: a scan
-        still has a sleeve photo to show even with no year or alternates, but
-        a search has nothing at all without MusicBrainz, so
-        MusicBrainzUnavailable becomes an "error" event, never a "skip".
-        lookup_artist returning None is a different thing entirely — a
-        legitimate "no such artist" — so that one plus every stage after it
-        degrades to "skip" and the stream still ends in a normal "done" with
-        an empty results list, exactly like the JSON path's 200.
+        Two sources, and either is enough. Claude names the record when the
+        query is about one; MusicBrainz has the discography when it is about an
+        artist, and adds the other pressings when it is not. Only when
+        MusicBrainz is down AND Claude has nothing either is there nothing to
+        show, and that alone is an error. A name neither of them knows is a
+        normal "done" with an empty list, like the JSON path's 200.
         """
         try:
             yield _sse("step", {"id": "parse", "state": "run"})
-            parsed = scan.parse_search_query(query, usage_out=spent)
+            parsed = yield from _with_progress("parse", lambda say:
+                scan.parse_search_query(query, usage_out=spent, genres=genres, hint=hint,
+                                        rejected=rejected, on_progress=say))
+            records = parsed.get("records") or []
             yield _sse("step", {"id": "parse", "state": "done",
-                                "detail": parsed["artist"] +
-                                          (f" — {parsed['album']}" if parsed.get("album") else "")})
+                                "detail": " — ".join(
+                                    p for p in (parsed["artist"], parsed["album"]) if p)})
 
             yield _sse("step", {"id": "artist", "state": "run"})
-            artist = scan.lookup_artist(parsed["artist"])
-            if artist is None:
-                yield _sse("step", {"id": "artist", "state": "skip",
-                                    "detail": "no artist matched"})
-            else:
-                yield _sse("step", {"id": "artist", "state": "done",
-                                    "detail": artist["name"]})
+            artist, unreachable = None, None
+            try:
+                if parsed["artist"]:
+                    artist = scan.lookup_artist(parsed["artist"])
+                yield _sse("step", {"id": "artist",
+                                    "state": "done" if artist else "skip",
+                                    "detail": artist["name"] if artist
+                                              else "no artist matched"})
+            except scan.MusicBrainzUnavailable as e:
+                unreachable = e
 
             # discography's "skip" fires only when there was no artist to ask
             # about at all — a call that ran and found zero releases is still
             # a "done", the same way scan's mb stage reports "no match" as
             # done rather than skip.
-            yield _sse("step", {"id": "discography", "state": "run"})
-            if artist is None:
-                results = []
-                yield _sse("step", {"id": "discography", "state": "skip",
-                                    "detail": "no artist to search"})
-            else:
-                results = scan.lookup_discography(artist["mbid"], parsed["album"])
+            found = []
+            if artist:
+                yield _sse("step", {"id": "discography", "state": "run"})
+                try:
+                    found = scan.lookup_discography(artist["mbid"], parsed["album"])
+                except scan.MusicBrainzUnavailable as e:
+                    unreachable = e
+            if not found and not records and parsed["artist"]:
+                records = yield from _with_progress("discography", lambda say:
+                    scan.suggest_discography(parsed["artist"], genres,
+                                             usage_out=spent, on_progress=say))
+            if unreachable:
+                app.logger.warning("MusicBrainz unavailable for search %r", query)
+                if not records:
+                    raise unreachable
+                if not artist:
+                    yield _sse("step", {"id": "artist", "state": "skip",
+                                        "detail": "MusicBrainz unavailable"})
+            results = scan.merge_candidates(records, found)
+            if artist or results:
                 yield _sse("step", {"id": "discography", "state": "done",
                                     "detail": f"{len(results)} release(s) found"
                                               if results else "no releases found"})
+            else:
+                yield _sse("step", {"id": "discography", "state": "skip",
+                                    "detail": "no artist to search"})
 
             # covers/vinyl/shelf all key off whether there is anything to work
             # on, not off why: an empty `results` means the same "nothing to
@@ -1769,7 +1861,8 @@ def search_records():
 
             yield _sse("step", {"id": "vinyl", "state": "run"})
             if results:
-                scan.flag_vinyl(results, arid=artist["mbid"], usage_out=spent)
+                scan.flag_vinyl(results, arid=artist["mbid"] if artist else None,
+                                usage_out=spent)
                 confirmed = sum(1 for r in results if r.get("vinyl") == "confirmed")
                 yield _sse("step", {"id": "vinyl", "state": "done",
                                     "detail": f"{confirmed} confirmed on vinyl"})
@@ -1777,8 +1870,11 @@ def search_records():
                 yield _sse("step", {"id": "vinyl", "state": "skip",
                                     "detail": "nothing to flag"})
             # Sorted unconditionally (a no-op on an empty list): matches the
-            # JSON path, which only ever sorted after flag_vinyl ran.
-            results.sort(key=lambda r: _VINYL_ORDER.get(r.get("vinyl"), 1))
+            # JSON path, which only ever sorted after flag_vinyl ran. A record
+            # the query named stays ahead of everything else by that artist,
+            # catalogued pressing or not.
+            results.sort(key=lambda r: (not (parsed["album"] and r.get("identified")),
+                                        _VINYL_ORDER.get(r.get("vinyl"), 1)))
 
             yield _sse("step", {"id": "shelf", "state": "run"})
             if results:
@@ -1797,17 +1893,17 @@ def search_records():
 
             yield _sse("done", {
                 "query": query,
-                "artist": artist["name"] if artist else None,
+                "artist": artist["name"] if artist else (
+                    parsed["artist"] if results else None),
                 "album": parsed["album"],
+                "note": parsed.get("note") or "",
                 "results": results,
             })
         except ValueError as e:
             yield _sse("error", {"error": str(e), "status": 400})
         except scan.MusicBrainzUnavailable:
-            # Fatal here, unlike scan's mb stage: there is no sleeve reading
-            # to fall back on, so the caller gets nothing and must be told to
-            # retry rather than shown an empty results list.
-            app.logger.warning("MusicBrainz unavailable for search %r", query)
+            # Claude had nothing either, so the caller gets nothing and must be
+            # told to retry rather than shown an empty results list.
             yield _sse("error", {"error": "Couldn't reach MusicBrainz — try again in "
                                           "a moment", "status": 502})
         except RuntimeError as e:
@@ -1886,7 +1982,7 @@ def _search_duplicate(row, existing):
     the collection use the credited name ("Jorge Ben"). find_duplicate needs an
     exact normalised match, so both are tried or nothing is ever flagged.
     """
-    for name in (row.get("credited"), row.get("canonical")):
+    for name in (row.get("credited") or row.get("artist"), row.get("canonical")):
         if not name:
             continue
         found = scan.find_duplicate(name, row.get("album_name", ""), existing)
@@ -2100,7 +2196,7 @@ def import_csv():
 # Two playlists on the owner's account mirror the collection: every album with
 # a link, and only the liked songs. See spotify_sync.py for what each holds.
 
-# How long one sync request may spend reading albums. Under gunicorn's 120s
+# How long one sync request may spend reading albums. Under gunicorn's 180s
 # timeout with room for the playlist writes; the client calls again if it runs
 # out, and the cache makes each call start where the last one stopped.
 _SPOTIFY_READ_BUDGET = 60
@@ -2662,7 +2758,7 @@ def spotify_delete_standin(sid):
 # The admin page's tool: read one of the owner's playlists, name each song's
 # studio album, and offer the albums for the wishlist. Split in two routes
 # because the MusicBrainz half is throttled to a call a second — a big
-# playlist cannot be resolved inside gunicorn's 120 s, so the browser feeds
+# playlist cannot be resolved inside gunicorn's 180 s, so the browser feeds
 # the albums back to /resolve in chunks (see RESOLVE_CHUNK).
 
 PLAYLIST_SCAN_CAP = 500

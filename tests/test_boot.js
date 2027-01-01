@@ -1452,56 +1452,168 @@ test('searching songs does not throw on the records that have none', async () =>
   assert.deepStrictEqual(errors, [], errors.join('\n'));
 });
 
+/* One SSE response, the way app.py sends it. */
+function streamOf(win, data) {
+  const bytes = new TextEncoder().encode(`event: done\ndata: ${JSON.stringify(data)}\n\n`);
+  let sent = false;
+  win.TextDecoder = win.TextDecoder || TextDecoder;
+  return { ok: true, body: { getReader: () => ({ read: async () =>
+    sent ? { done: true } : (sent = true, { done: false, value: bytes }) }) } };
+}
+
 // ── the scan results screen tells the truth about an empty result ───────────
 
-/* Both of these render the same empty candidate list. The words have to
- * differ: one is "MusicBrainz has never heard of this record", the other is
- * "MusicBrainz did not answer". Only the second is worth trying again, and
- * telling the user the wrong one is what made the same photo get scanned —
- * and billed — twice. */
+/* What Claude named is always a card, so an empty list means one thing only:
+ * it could not tell what the photo shows. MusicBrainz being down is a footnote
+ * to the cards now — but still one that must be there, since it is the user's
+ * cue that the year has had no second opinion. */
+const NAMED = {
+  mbid: null, artist: 'Tim Maia', album_name: 'Racional', year: '1975', country: 'BR',
+  genre: 'Soul & Funk', type: null, vinyl: 'likely', confidence: 'sure', identified: true,
+  cover_data: null, duplicate_of: null,
+};
 const SCAN_MISS = {
-  source: 'photo', artist: 'Tim Maia', album_name: 'Racional', genre: '',
-  candidates: [], duplicate_of: null, lookup_failed: false,
-  search_string: 'Tim Maia Racional vinyl cover',
+  source: 'photo', artist: 'Tim Maia', album_name: 'Racional', genre: 'Soul & Funk',
+  confidence: 'sure', candidates: [NAMED], duplicate_of: null, lookup_failed: false,
+  search_string: 'Tim Maia Racional 1975 vinyl cover',
+};
+const UNSURE = {
+  ...SCAN_MISS, confidence: 'likely', note: 'The title is cut off.',
+  spotify_url: 'https://open.spotify.com/album/racional',
+  candidates: [
+    { ...NAMED, confidence: 'likely' },
+    { ...NAMED, album_name: 'Tim Maia Disco Club', year: '1978', confidence: 'guess' },
+    { ...NAMED, mbid: 'm3', artist: 'Tim Maia (BR)', album_name: 'Racional, Vol. 2',
+      year: '1976', identified: undefined, genre: undefined, confidence: undefined },
+  ],
 };
 
-test('a record MusicBrainz does not have says so', async () => {
+test('a record MusicBrainz does not have is a card like any other', async () => {
   const { win, doc } = await boot();
   win.openAdd();
   win.applyScanResult(SCAN_MISS);
 
-  const body = $(doc, '#scanBody').textContent;
-  assert.match(body, /no releases matched/);
-  assert.doesNotMatch(body, /couldn't reach/i);
+  assert.strictEqual(doc.querySelectorAll('#scanBody .scan-card').length, 1);
+  assert.match($(doc, '#scanBody').textContent, /tap it to use it/);
+  assert.doesNotMatch($(doc, '#scanBody').textContent, /couldn't reach/i);
+
+  win.pickCandidate(0);
+  assert.strictEqual($(doc, '#fYear').value, '1975');
+  assert.match($(doc, '#fCountry').value, /Brazil/);
 });
 
-test('a MusicBrainz outage is not reported as a record it does not have', async () => {
+test('a MusicBrainz outage is said beside the cards, and not kept for the next scan', async () => {
   const { win, doc } = await boot();
   win.openAdd();
   win.applyScanResult({ ...SCAN_MISS, lookup_failed: true });
+  assert.match($(doc, '#scanBody').textContent, /couldn't reach MusicBrainz/i);
+  assert.strictEqual($(doc, '#fArtist').value, 'Tim Maia');
 
-  const body = $(doc, '#scanBody').textContent;
-  assert.match(body, /couldn't reach MusicBrainz/i);
-  assert.doesNotMatch(body, /no release group for it/);
+  win.applyScanResult(SCAN_MISS);
+  assert.doesNotMatch($(doc, '#scanBody').textContent, /couldn't reach/i);
 });
 
-test('an outage still leaves the sleeve read in the form', async () => {
+test('a photo nothing was recognised in says so and offers another look', async () => {
   const { win, doc } = await boot();
   win.openAdd();
-  win.applyScanResult({ ...SCAN_MISS, lookup_failed: true });
+  win.fetch = async () => streamOf(win, { ...SCAN_MISS, artist: '', album_name: '', candidates: [] });
+  await win.runScan({ image: 'data:image/jpeg;base64,x' });
 
+  assert.match($(doc, '#scanBody').textContent, /couldn't tell which record/);
+  assert.strictEqual($(doc, '#scanRefine').hidden, false);
+  assert.strictEqual($(doc, '#scanCoverSearch').hidden, true);   // nothing to search for
+});
+
+test('an uncertain scan asks instead of claiming a best match', async () => {
+  const { win, doc } = await boot();
+  win.openAdd();
+  win.applyScanResult(UNSURE);
+
+  assert.match($(doc, '#scanBody').textContent, /not certain/);
+  assert.match($(doc, '#scanReadoutNote').textContent, /title is cut off/);
+  const badges = [...doc.querySelectorAll('#scanBody .scan-badge-best')].map(b => b.textContent);
+  assert.deepStrictEqual(badges, ['maybe', 'maybe']);
+});
+
+test('picking another record brings its own names, and back again', async () => {
+  const { win, doc } = await boot();
+  win.openAdd();
+  win.applyScanResult(UNSURE);
+  assert.strictEqual($(doc, '#fSpotifyUrl').value, UNSURE.spotify_url);
+
+  win.pickCandidate(1);
+  assert.strictEqual($(doc, '#fAlbum').value, 'Tim Maia Disco Club');
+  assert.strictEqual($(doc, '#fYear').value, '1978');
+  assert.strictEqual($(doc, '#fSpotifyUrl').value, '', 'the link is the other record\'s');
+
+  // One of MusicBrainz's: the best match's names, in the sleeve's spelling.
+  win.pickCandidate(2);
   assert.strictEqual($(doc, '#fArtist').value, 'Tim Maia');
   assert.strictEqual($(doc, '#fAlbum').value, 'Racional');
+  assert.strictEqual($(doc, '#fYear').value, '1976');
+  assert.strictEqual($(doc, '#fSpotifyUrl').value, UNSURE.spotify_url);
 });
 
-test('the outage message does not survive into the next scan', async () => {
+test('a name corrected by hand survives choosing between pressings', async () => {
   const { win, doc } = await boot();
   win.openAdd();
-  win.applyScanResult({ ...SCAN_MISS, lookup_failed: true });
-  assert.match($(doc, '#scanBody').textContent, /couldn't reach/i);
+  win.applyScanResult(UNSURE);
+  $(doc, '#fAlbum').value = 'Racional Vol. 1';
+  win.pickCandidate(2);
+  assert.strictEqual($(doc, '#fAlbum').value, 'Racional Vol. 1');
+});
 
+test('the words to find a cover with are on the results, ready to copy', async () => {
+  const { win, doc } = await boot();
+  win.openAdd();
   win.applyScanResult(SCAN_MISS);
-  assert.match($(doc, '#scanBody').textContent, /no releases matched/);
+
+  assert.strictEqual($(doc, '#scanSearchText').textContent, 'Tim Maia Racional 1975 vinyl cover');
+  assert.match($(doc, '#scanGoogleLink').href, /udm=2&q=Tim%20Maia%20Racional%201975/);
+  let copied = null;
+  Object.defineProperty(win.navigator, 'clipboard',
+    { configurable: true, value: { writeText: async t => { copied = t; } } });
+  await win.copyCoverSearch();
+  assert.strictEqual(copied, 'Tim Maia Racional 1975 vinyl cover');
+});
+
+test('"not the one?" sends the same photo, the words, and every record turned down', async () => {
+  const { win, doc } = await boot();
+  win.openAdd();
+  const asked = [];
+  win.fetch = async (url, opts) => {
+    if (url !== '/api/scan') return { ok: false, json: async () => ({}) };
+    asked.push(JSON.parse(opts.body));
+    return streamOf(win, UNSURE);
+  };
+  win.applyCover('data:image/jpeg;base64,COVER');
+  assert.strictEqual($(doc, '#scanWords').hidden, false);
+  $(doc, '#scanWordsInput').value = 'the live one';
+  await win.runPendingScan();
+  await new Promise(r => setTimeout(r, 20));
+  assert.strictEqual(asked[0].hint, 'the live one');
+
+  win.applyCover('data:image/jpeg;base64,PICKED', false);   // a picked cover replaces it
+  $(doc, '#scanRefineInput').value = 'from the 70s';
+  win.lookAgain();
+  await new Promise(r => setTimeout(r, 20));
+  assert.strictEqual(asked[1].image, 'data:image/jpeg;base64,COVER');
+  assert.strictEqual(asked[1].hint, 'from the 70s');
+  assert.deepStrictEqual(asked[1].rejected.map(r => r.album_name),
+    ['Racional', 'Tim Maia Disco Club']);
+
+  win.lookAgain();
+  await new Promise(r => setTimeout(r, 20));
+  assert.strictEqual(asked[2].rejected.length, 4, 'what the first look got wrong still counts');
+});
+
+test('a record opened afterwards does not inherit the hint', async () => {
+  const { win, doc } = await boot();
+  win.openAdd();
+  $(doc, '#scanWordsInput').value = 'the live one';
+  win.openAdd();
+  assert.strictEqual($(doc, '#scanWordsInput').value, '');
+  assert.strictEqual($(doc, '#scanWords').hidden, true, 'no photo, nothing to hint about');
 });
 
 test('a candidate that is not an album says which kind it is', async () => {
@@ -2021,9 +2133,7 @@ test('the search popup opens with the price on it and closes again', async () =>
 test('a search fills the results screen from what the server sent', async () => {
   const { win } = await boot();
   win.openAdd();
-  win.fetch = async () => ({
-    ok: true,
-    json: async () => ({
+  win.fetch = async () => streamOf(win, {
       query: 'jorge ben', artist: 'Jorge Ben Jor', album: null,
       results: [
         { mbid: 'm1', artist: 'Jorge Ben', album_name: 'Força bruta',
@@ -2035,10 +2145,9 @@ test('a search fills the results screen from what the server sent', async () => 
           duplicate_of: { id: 7, artist: 'Jorge Ben',
                           album_name: 'África Brasil' } },
       ],
-    }),
   });
-
   await win.runSearch('jorge ben');
+  win.toggleSearchArtOnly(false);   // neither has a cover
 
   assert.ok(!win.document.getElementById('scanOverlay').classList.contains('hidden'));
   assert.strictEqual(win.document.querySelectorAll('#scanBody .scan-card').length, 2);
@@ -2048,9 +2157,7 @@ test('a search fills the results screen from what the server sent', async () => 
 
 async function searched(win) {
   win.openAdd();
-  win.fetch = async () => ({
-    ok: true,
-    json: async () => ({
+  win.fetch = async () => streamOf(win, {
       query: 'jorge ben', artist: 'Jorge Ben Jor', album: null,
       results: [
         { mbid: 'm1', artist: 'Jorge Ben', album_name: 'Força bruta',
@@ -2063,9 +2170,10 @@ async function searched(win) {
           year: '1976', country: 'BR', type: 'Album', cover_data: null,
           duplicate_of: { id: 7, artist: 'Jorge Ben', album_name: 'África Brasil' } },
       ],
-    }),
   });
   await win.runSearch('jorge ben');
+  // None of these has a cover, and the grid hides those until told not to.
+  win.toggleSearchArtOnly(false);
   return win;
 }
 
@@ -2117,12 +2225,11 @@ test('the search grid is wider than the scan grid', async () => {
 // arrives in display order. These build that shape by hand.
 async function searchedWithVinyl(win, results) {
   win.openAdd();
-  win.fetch = async () => ({
-    ok: true,
-    json: async () => ({ query: 'jorge ben', artist: 'Jorge Ben Jor',
-                         album: null, results }),
-  });
+  win.fetch = async () => streamOf(win, { query: 'jorge ben', artist: 'Jorge Ben Jor',
+                         album: null, results });
   await win.runSearch('jorge ben');
+  // None of these has a cover, and the grid hides those until told not to.
+  win.toggleSearchArtOnly(false);
   return win;
 }
 
@@ -2241,13 +2348,26 @@ test('a scan of a real pressing says nothing about vinyl', async () => {
     win.document.getElementById('scanVinylWarning').style.display, 'none');
 });
 
+test('a record the search named shows without a cover, and is what Google is asked for', async () => {
+  const { win, doc } = await boot();
+  win.openAdd();
+  win.fetch = async () => streamOf(win, {
+    query: 'jimmy cliff in concert', artist: 'Jimmy Cliff', album: 'In Concert', results: [
+      { ...release('m1', 'In Concert', 'likely'), artist: 'Jimmy Cliff', year: '1976', identified: true },
+      { ...release('m2', 'Wonderful World', 'likely'), artist: 'Jimmy Cliff' },
+    ] });
+  await win.runSearch('jimmy cliff in concert');
+
+  const cards = doc.querySelectorAll('#scanBody .scan-card');
+  assert.strictEqual(cards.length, 1, 'the other one has no cover and was not asked for');
+  assert.match(cards[0].textContent, /In Concert/);
+  assert.strictEqual($(doc, '#scanSearchText').textContent, 'Jimmy Cliff In Concert 1976 vinyl cover');
+});
+
 test('a search that matched no artist explains itself', async () => {
   const { win } = await boot();
   win.openAdd();
-  win.fetch = async () => ({
-    ok: true,
-    json: async () => ({ query: 'zzz', artist: null, album: null, results: [] }),
-  });
+  win.fetch = async () => streamOf(win, { query: 'zzz', artist: null, album: null, results: [] });
   await win.runSearch('zzz');
 
   assert.match(win.document.getElementById('scanBody').textContent, /no artist/i);

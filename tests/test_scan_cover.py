@@ -29,7 +29,9 @@ def test_prefers_cover_art_archive():
 def test_falls_back_to_itunes_when_archive_404s():
     itunes_json = Mock(status_code=200)
     itunes_json.json.return_value = {
-        "results": [{"artworkUrl100": "https://is1.example.com/a/100x100bb.jpg"}]
+        "results": [{"collectionName": "Live at Carnegie Hall (Remastered)",
+                     "artistName": "Bill Withers",
+                     "artworkUrl100": "https://is1.example.com/a/100x100bb.jpg"}]
     }
     responses = [_image(status=404), itunes_json, _image()]
     with patch.object(scan.requests, "get", side_effect=responses) as get:
@@ -37,6 +39,19 @@ def test_falls_back_to_itunes_when_archive_404s():
 
     assert result.startswith("data:image/jpeg;base64,")
     assert "600x600bb" in get.call_args_list[2].args[0]
+
+
+def test_itunes_nearest_guess_is_not_taken_for_the_album():
+    """iTunes returns something for almost any query; another record's sleeve
+    is worse than none."""
+    itunes_json = Mock(status_code=200)
+    itunes_json.json.return_value = {"results": [
+        {"collectionName": "Still Bill", "artistName": "Bill Withers",
+         "artworkUrl100": "https://is1.example.com/a/100x100bb.jpg"},
+        {"collectionName": "Live at Carnegie Hall", "artistName": "Renaissance",
+         "artworkUrl100": "https://is1.example.com/b/100x100bb.jpg"}]}
+    with patch.object(scan.requests, "get", side_effect=[_image(status=404), itunes_json]):
+        assert scan.fetch_cover(CANDIDATE) is None
 
 
 def test_falls_back_to_spotify_image_last():

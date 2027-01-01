@@ -73,11 +73,15 @@ def test_an_unreachable_musicbrainz_propagates():
             scan.lookup_artist("jorge ben")
 
 
+EMPTY = {"count": 0, "release-groups": []}
+
+
 # ── lookup_discography ──────────────────────────────────────────────────────
 
 def test_lists_the_discography_chronologically():
     responses = [
         _response(load_fixture("mb_discography_jorge_ben")),
+        _response(EMPTY),      # the live albums and compilations
         _response(load_fixture("mb_artist_jorge_ben")),
     ]
     with patch.object(scan.requests, "get", side_effect=responses):
@@ -94,6 +98,7 @@ def test_rows_use_the_credited_artist_name_not_the_canonical_one():
     artist in the shelf's crates, and duplicate detection would never match."""
     responses = [
         _response(load_fixture("mb_discography_jorge_ben")),
+        _response(EMPTY),      # the live albums and compilations
         _response(load_fixture("mb_artist_jorge_ben")),
     ]
     with patch.object(scan.requests, "get", side_effect=responses):
@@ -109,6 +114,7 @@ def test_rows_use_the_credited_artist_name_not_the_canonical_one():
 def test_the_query_asks_for_albums_by_mbid_and_excludes_comps():
     responses = [
         _response(load_fixture("mb_discography_jorge_ben")),
+        _response(EMPTY),      # the live albums and compilations
         _response(load_fixture("mb_artist_jorge_ben")),
     ]
     with patch.object(scan.requests, "get", side_effect=responses) as get:
@@ -138,15 +144,54 @@ def test_an_album_narrows_the_query():
 
     query = get.call_args_list[0].kwargs["params"]["query"]
     assert "releasegroup:(Africa Brasil)" in query
+    # Asked for by name, a live album or a compilation is as good as any.
+    assert "secondarytype:Live" not in query
+    assert "secondarytype:Compilation" not in query
+
+
+def _group(title, year, count, *secondary):
+    return {"id": title, "title": title, "first-release-date": year, "count": count,
+            "primary-type": "Album", "secondary-types": list(secondary),
+            "artist-credit": [{"name": "Jimmy Cliff", "artist": {"name": "Jimmy Cliff"}}]}
+
+
+def test_an_album_asked_for_by_name_leaves_the_unrelated_ones_out():
+    groups = {"release-groups": [_group("In Concert", "1976", 3, "Live"),
+                                 _group("Live in Brazil", "1980", 1, "Live")]}
+    with patch.object(scan.requests, "get", return_value=_response(groups)):
+        rows = scan.lookup_discography("cliff", album="In Concert")
+    assert [(r["album_name"], r["type"]) for r in rows] == [("In Concert", "Live")]
+
+
+def test_live_albums_and_compilations_follow_the_studio_ones():
+    studio = {"release-groups": [_group("Wonderful World", "1969", 5)]}
+    extras = {"release-groups": [_group(f"Bootleg {i}", "1990", 1, "Live") for i in range(30)]
+              + [_group("The Best of", "1975", 9, "Compilation")]}
+    with patch.object(scan.requests, "get",
+                      side_effect=[_response(studio), _response(extras)]):
+        rows = scan.lookup_discography("cliff")
+
+    assert [r["album_name"] for r in rows[:2]] == ["Wonderful World", "The Best of"]
+    assert rows[1]["type"] == "Compilation"
+    assert len(rows) == 1 + scan.MB_EXTRAS_SHOWN
+
+
+def test_losing_the_extras_keeps_the_studio_albums():
+    studio = {"release-groups": [_group("Wonderful World", "1969", 5)]}
+    with patch.object(scan, "_mb_get",
+                      side_effect=[studio, scan.MusicBrainzUnavailable("busy")]):
+        assert len(scan.lookup_discography("cliff")) == 1
 
 
 def test_the_artist_country_is_fetched_once_for_the_whole_discography():
     responses = [
         _response(load_fixture("mb_discography_jorge_ben")),
+        _response(EMPTY),      # the live albums and compilations
         _response(load_fixture("mb_artist_jorge_ben")),
     ]
     with patch.object(scan.requests, "get", side_effect=responses) as get:
         rows = scan.lookup_discography("19499124-36d4-4ccc-b28d-04dde3d2076f")
 
     assert {r["country"] for r in rows} == {"BR"}
-    assert get.call_count == 2   # the search, then one artist lookup — not one per row
+    # Two searches, then one artist lookup — not one per row.
+    assert get.call_count == 3

@@ -16,6 +16,13 @@ def client(monkeypatch, tmp_path):
 
 
 @pytest.fixture(autouse=True)
+def _cover_offline():
+    """A record MusicBrainz lacks has its cover looked for all the same."""
+    with patch.object(app_module.scan, "fetch_cover", return_value=None):
+        yield
+
+
+@pytest.fixture(autouse=True)
 def _vinyl_offline():
     """The vinyl question's two halves reach MusicBrainz and Claude for real;
     conftest's socket guard turns that into an AssertionError inside the
@@ -92,7 +99,10 @@ def test_musicbrainz_miss_still_returns_vision_fields(client):
     body = response.get_json()
     assert response.status_code == 200
     assert body["artist"] == "Obscure"
-    assert body["candidates"] == []
+    # MusicBrainz not having it does not take it off the screen.
+    [only] = body["candidates"]
+    assert (only["artist"], only["album_name"], only["identified"]) == (
+        "Obscure", "Unknown", True)
 
 
 def test_missing_api_key_returns_503(client):
@@ -149,7 +159,7 @@ def test_musicbrainz_outage_keeps_the_sleeve_read(client):
     assert body["artist"] == "Tim Maia"
     assert body["album_name"] == "Racional"
     assert body["genre"] == "Soul & Funk"
-    assert body["candidates"] == []
+    assert [c["album_name"] for c in body["candidates"]] == ["Racional"]
     assert body["lookup_failed"] is True
 
 
@@ -162,13 +172,13 @@ def test_a_genuine_miss_is_not_reported_as_a_failure(client):
 
     body = response.get_json()
     assert response.status_code == 200
-    assert body["candidates"] == []
+    assert [c["album_name"] for c in body["candidates"]] == ["Racional"]
     assert body["lookup_failed"] is False
 
 
 def test_outage_still_records_what_the_scan_spent(client):
     """The vision call was billed before MusicBrainz was ever asked."""
-    def spend(_image, _genres, usage_out=None):
+    def spend(_image, _genres, usage_out=None, **_):
         usage_out.append({"model": "claude-sonnet-5",
                           "input_tokens": 1200, "output_tokens": 40})
         return _SLEEVE
@@ -287,3 +297,79 @@ def test_a_spotify_link_scan_does_not_search_spotify_again(client):
 
     find.assert_not_called()
     assert body["spotify_url"] == ""
+
+
+# ── what Claude knows, what the collector adds ──────────────────────────────
+
+def _unsure():
+    best = {**_WITHERS, "year": "1973", "country": "US", "confidence": "likely"}
+    other = {**best, "album_name": "Still Bill", "year": "1972", "confidence": "guess"}
+    return {**best, "records": [best, other], "note": "The title is cut off."}
+
+
+def test_every_record_claude_thought_of_is_offered(client):
+    with patch.object(app_module.scan, "extract_from_image", return_value=_unsure()), \
+         patch.object(app_module.scan, "lookup_musicbrainz", return_value=[]):
+        body = client.post("/api/scan", json={"image": "data:image/jpeg;base64,x"}).get_json()
+
+    assert [(c["album_name"], c["year"], c["confidence"]) for c in body["candidates"]] == [
+        ("Live at Carnegie Hall", "1973", "likely"), ("Still Bill", "1972", "guess")]
+    assert body["confidence"] == "likely"
+    assert body["note"] == "The title is cut off."
+    assert body["search_string"] == "Bill Withers Live at Carnegie Hall 1973 vinyl cover"
+
+
+def test_the_cover_is_looked_for_without_musicbrainz(client):
+    """It used to be skipped, even with Spotify's picture already in hand."""
+    found = {"url": "https://open.spotify.com/album/4LH4", "image_url": "https://i/big"}
+    with patch.object(app_module.scan, "extract_from_image", return_value=_unsure()), \
+         patch.object(app_module.scan, "lookup_musicbrainz", return_value=[]), \
+         patch.object(app_module.scan, "find_spotify_album", return_value=found), \
+         patch.object(app_module.scan, "fetch_cover",
+                      return_value="data:image/jpeg;base64,zz") as cover:
+        body = client.post("/api/scan", json={"image": "data:image/jpeg;base64,x"}).get_json()
+
+    assert body["candidates"][0]["cover_data"] == "data:image/jpeg;base64,zz"
+    # Spotify's picture is of the best match, so the other guess must not wear it.
+    assert [c.args[1] for c in cover.call_args_list] == ["https://i/big", None]
+
+
+def test_a_photo_of_no_record_offers_nothing(client):
+    nothing = {"artist": None, "album_name": None, "genre": None, "records": [], "note": None}
+    with patch.object(app_module.scan, "extract_from_image", return_value=nothing), \
+         patch.object(app_module.scan, "flag_vinyl",
+                      side_effect=lambda rows, **kw: [r.update(vinyl="likely") for r in rows]):
+        body = client.post("/api/scan", json={"image": "data:image/jpeg;base64,x"}).get_json()
+    assert body["candidates"] == []
+
+
+def test_the_hint_and_the_rejected_records_are_passed_on_and_capped(client):
+    with patch.object(app_module.scan, "extract_from_image",
+                      return_value=_unsure()) as extract, \
+         patch.object(app_module.scan, "lookup_musicbrainz", return_value=[]):
+        client.post("/api/scan", json={
+            "image": "data:image/jpeg;base64,x", "hint": "  the live\n one " + "x" * 500,
+            "rejected": [{"artist": "A", "album_name": "B"}, "junk", {}] * 20})
+
+    kwargs = extract.call_args.kwargs
+    assert kwargs["hint"].startswith("the live one x") and len(kwargs["hint"]) == 300
+    assert kwargs["rejected"] == [{"artist": "A", "album_name": "B"}] * 12
+
+
+def test_an_alternative_you_already_own_is_flagged(client):
+    with app_module.app.app_context():
+        owned = app_module.Record(artist="Bill Withers", album_name="Still Bill")
+        app_module.db.session.add(owned)
+        app_module.db.session.commit()
+        rid = owned.id
+    try:
+        with patch.object(app_module.scan, "extract_from_image", return_value=_unsure()), \
+             patch.object(app_module.scan, "lookup_musicbrainz", return_value=[]):
+            body = client.post("/api/scan",
+                               json={"image": "data:image/jpeg;base64,x"}).get_json()
+        assert body["duplicate_of"] is None
+        assert [bool(c["duplicate_of"]) for c in body["candidates"]] == [False, True]
+    finally:
+        with app_module.app.app_context():
+            app_module.Record.query.filter_by(id=rid).delete()
+            app_module.db.session.commit()
