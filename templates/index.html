@@ -6068,6 +6068,29 @@ function setDigBar(open) {
   syncDigTop();
 }
 
+/* The ways to cut crates offered above the box: [name, label, chosen now].
+ * Month and A-Z are each a sort with the crates that go with it. Any other sort
+ * picked from the panel gets a button of its own while it lasts. */
+function digWays() {
+  const own = crateBy === 'sort' && sortOption();
+  const letters = own && own.value === 'artist';
+  return [
+    ['month', 'By month', own && own.value === 'bought_date'],
+    ['az', letters && sortDir === 'desc' ? 'Z-A' : 'A-Z', letters],
+    ...(own && !['bought_date', 'artist'].includes(own.value) ? [['sort', 'By ' + own.label.toLowerCase(), true]] : []),
+    ...CRATE_OPTIONS.map(c => [c.value, c.label, crateBy === c.value]),
+    ['none', 'No crates', crateBy === 'none'],
+  ];
+}
+
+function pickDigWay(way) {
+  const sort = { month: 'bought_date', az: 'artist' }[way];
+  if (!sort) { if (way !== crateBy) setCrates(way); return; }
+  if (crateBy === 'sort' && sortBy === sort) return;
+  crateBy = 'sort';
+  setSortBy(sort);
+}
+
 /* The row above the box: one button for search and filters, and every way the
  * crates can be cut. */
 function syncDigTop() {
@@ -6079,9 +6102,8 @@ function syncDigTop() {
   more.setAttribute('aria-label', 'search and filters' + (set ? `, ${set} set` : ''));
   more.querySelector('b').textContent = set || '';
   const row = digBox.root.querySelector('.dig-crates');
-  const ways = [['sort', 'By ' + sortOption().noun], ...CRATE_OPTIONS.map(c => [c.value, c.label]), ['none', 'No crates']];
-  const html = ways.map(([v, label]) =>
-    `<button type="button" data-dig-crate="${v}" aria-pressed="${v === crateBy}">${esc(label)}</button>`).join('');
+  const html = digWays().map(([way, label, on]) =>
+    `<button type="button" data-dig-crate="${way}" aria-pressed="${!!on}"${way === 'az' ? ` aria-label="by artist, ${label}"` : ''}>${esc(label)}</button>`).join('');
   if (row.dataset.html === html) return;      // redrawing would lose how far it was scrolled
   row.dataset.html = html;
   const at = row.scrollLeft;
@@ -6125,7 +6147,7 @@ function renderDig(recs) {
     digBox.root.addEventListener('click', e => {
       if (e.target.closest('.dig-more')) setDigBar(!digBarOpen);
       const way = e.target.closest('[data-dig-crate]');
-      if (way && way.dataset.digCrate !== crateBy) setCrates(way.dataset.digCrate);
+      if (way) pickDigWay(way.dataset.digCrate);
       const b = e.target.closest('[data-dig-size]');
       if (b) digSizeAction(b.dataset.digSize);
     });

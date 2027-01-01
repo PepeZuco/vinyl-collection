@@ -3854,3 +3854,22 @@ test('a set of discs is a thicker sleeve, and every disc of it comes out', async
   assert.ok($(doc, '#digSheet .dig-cover').classList.contains('d3'));
   assert.strictEqual(count(doc, '#digSheet .dig-platter'), 3);
 });
+
+test('A-Z sits beside month and cuts the box by artist letter, in artist order', async () => {
+  const { win, doc, read } = await boot('', true);
+  const row = () => [...doc.querySelectorAll('[data-dig-crate]')].map(b => b.textContent);
+  const on = () => [...doc.querySelectorAll('.dig-crates [aria-pressed="true"]')].map(b => b.textContent);
+  assert.deepStrictEqual(row().slice(0, 3), ['By month', 'A-Z', 'Genre']);
+  press(win, $(doc, '[data-dig-crate="genre"]'));
+  press(win, $(doc, '[data-dig-crate="az"]'));
+  assert.deepStrictEqual(on(), ['A-Z']);
+  assert.deepStrictEqual(JSON.parse(read('JSON.stringify([sortBy, sortDir, crateBy, groupBy])')),
+                         ['artist', 'asc', 'sort', 'artist_initial']);
+  const artists = JSON.parse(read("JSON.stringify(filtered().map(r => r.artist).filter(a => a && !a.includes(';')))"));
+  assert.deepStrictEqual(artists, [...artists].sort((a, b) => a.localeCompare(b)));
+  press(win, $(doc, '[data-dig-crate="month"]'));
+  assert.deepStrictEqual(on(), ['By month']);
+  assert.strictEqual(read('sortBy'), 'bought_date');
+  win.setSortBy('year');
+  assert.deepStrictEqual(on(), ['By year'], 'a sort with no button of its own shows none as chosen');
+});
