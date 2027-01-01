@@ -50,8 +50,23 @@ test('an absurd stored scale is ignored', () => {
 
 test('sleeves behind peek out further the deeper they are, inside the room', () => {
   const ups = D.stack(0, 200, none, 120).map(r => r.up);
-  for (let i = 1; i < ups.length; i++) assert.ok(ups[i] > ups[i - 1]);
-  assert.ok(ups[ups.length - 1] < 120);
+  // the very last one is only arriving, level with the one before it
+  for (let i = 1; i < ups.length - 1; i++) assert.ok(ups[i] > ups[i - 1]);
+  assert.ok(ups[ups.length - 1] <= 120.01);
+});
+
+test('the box is full to the back while there are sleeves for it, and empties over the last ones', () => {
+  [120, 260, 420].forEach(room => [none, i => i % 4 === 0].forEach(starts => {
+    const back = p => D.stack(p, 200, starts, room).pop().up / room;
+    [0, 20.5, 90].forEach(p => assert.ok(back(p) > .97 && back(p) < 1.001, `${room} at ${p}: ${back(p)}`));
+    assert.ok(back(192) < .7);
+    assert.strictEqual(back(199), 0);
+  }));
+});
+
+test('the first gaps stay as wide as they are however small the room', () => {
+  const ups = D.stack(0, 200, none, 150).map(r => r.up);
+  assert.ok(Math.abs(ups[1] - 17) < 1.5, 'first gap ' + ups[1]);
 });
 
 test('only what is near is drawn, however large the collection', () => {
@@ -62,11 +77,11 @@ test('only what is near is drawn, however large the collection', () => {
 
 test('nothing jumps as one sleeve hands over to the next', () => {
   const box = D.boxFor(PHONE), starts = i => i % 3 === 0;
-  const at = p => new Map(D.stack(p, 40, starts, box.room).map(r => [r.i, D.pose(r.x, r.up, box, box.size)]));
+  const at = p => new Map(D.stack(p, 90, starts, box.room).map(r => [r.i, D.pose(r.x, r.up, box, box.size)]));
   [4, 5, 6].forEach(k => {
     const a = at(k - 1e-6), b = at(k + 1e-6);
     b.forEach((pose, i) => {
-      if (!a.has(i) || i > k + 30) return;
+      if (!a.has(i)) return;
       assert.ok(Math.abs(pose.y - a.get(i).y) < .05, `sleeve ${i} jumped at ${k}`);
       assert.ok(Math.abs(pose.tilt - a.get(i).tilt) < .05);
     });

@@ -24,7 +24,8 @@ const VinylDig = (function () {
   const CARD_MM = 85.6;         // a bank card (ISO/IEC 7810 ID-1), the ruler everyone owns
   const DEFAULT_PX_PER_MM = 96 / 25.4;   // what a CSS inch claims, until the screen is measured
   const STEP = 76;              // how far a finger travels for one flip
-  const BEHIND = 32, AHEAD = 6; // how many sleeves are drawn either side
+  const BEHIND = 46, AHEAD = 6; // how many sleeves are drawn either side
+  const FULL = 270;             // what the gaps of that many add up to, before plates
   const PACE = 11;              // flips a second, the most the box moves by itself
   const REACH = 3;              // flips one flick carries on for, at most
   const TILT = 77;              // degrees a tipped sleeve lies at
@@ -77,34 +78,55 @@ const VinylDig = (function () {
     return n === 1 ? 0 : n * .0115;
   }
 
+  /* Fits what the gaps add up to into the room there is: returns where a sleeve
+   * goes for the sum of the gaps before it, and how much of an edge is left to
+   * see there. The first gaps keep their size and the far ones give way, as they
+   * would to the eye, so that the last sleeve drawn always reaches the back. */
+  function fitInto(room, total) {
+    const t = total / room;
+    if (t <= 1.02) return { up: raw => raw / t, slope: () => 1 / t };
+    let k = 1;
+    for (let i = 0; i < 40; i++) k = 1 - Math.exp(-k * t);     // so that slope(0) is 1
+    return { up: raw => room / k * (1 - Math.exp(-k * raw / room)), slope: raw => Math.exp(-k * raw / room) };
+  }
+
   /* How high each sleeve behind the front one peeks out, from p outward.
    *
    * Gaps close with distance, and a crate's plate adds a little of its own. A
-   * gap opens in step with its sleeve arriving, so nothing jumps between two
-   * stops; the total is then squeezed into the room there is.
+   * gap opens in step with its sleeve arriving at the front, and the furthest
+   * ones in step with theirs arriving at the back, so nothing jumps between two
+   * stops. The box is full to the back while there are sleeves to fill it, and
+   * empties over the last of them.
    *
    * `thick(i)` is the height of sleeve i's top edge. What stands behind a thick
    * sleeve is pushed back by it, and what was tipped before it is pushed down.
-   * `squash` is how much of an edge is left to see at that depth. */
+   * `squash` is how much of an edge is left to see at that depth, and `tab` how
+   * far a plate's tab has come up from behind the sleeves before it. */
   function stack(p, n, isStart, room, thick) {
     thick = thick || (() => 0);
     const out = [], base = Math.ceil(p);
-    const squeeze = raw => room * (1 - Math.exp(-raw / room));
     let raw = 0, down = 0;
     const first = Math.max(0, Math.floor(p) - AHEAD);
     for (let i = first; i < p; i++) down += thick(i) * Math.min(1, p - i);
-    for (let i = Math.max(0, Math.floor(p) - AHEAD); i <= Math.min(n - 1, base + BEHIND); i++) {
+    for (let i = first; i <= Math.min(n - 1, base + BEHIND); i++) {
       const x = i - p, plate = isStart(i);
       const row = { i, x, up: 0, squash: 1, down: 0 };
       if (x < 0) { row.down = down; down -= thick(i) * Math.min(1, -x); }
+      const near = clamp((BEHIND - x) / 6, 0, 1);
       // The plate stands directly behind the sleeve before it.
-      if (plate) row.plate = { x: x - 1, up: x - 1 >= 0 ? squeeze(raw) : 0 };
+      if (plate) row.plate = { x: x - 1, up: x - 1 >= 0 ? raw : 0, tab: near };
       if (i >= base) {
-        raw += (14 * Math.exp(-Math.max(0, x - 1) / 10) + 3 + (plate ? 11 : 0) + (i ? thick(i - 1) : 0)) * Math.min(1, x);
+        raw += (14 * Math.exp(-Math.max(0, x - 1) / 10) + 3 + (plate ? 11 : 0) + (i ? thick(i - 1) : 0)) * Math.min(1, x) * near;
       }
-      if (x >= 0) { row.up = squeeze(raw); row.squash = Math.exp(-raw / room); }
+      if (x >= 0) row.up = raw;
       out.push(row);
     }
+    const fit = fitInto(room, Math.max(FULL, raw));
+    out.forEach(row => {
+      row.squash = fit.slope(row.up);
+      row.up = fit.up(row.up);
+      if (row.plate) row.plate.up = fit.up(row.plate.up);
+    });
     return out;
   }
 
@@ -335,7 +357,7 @@ const VinylDig = (function () {
         if (row.plate) {
           const plate = plates[starts.get(row.i)];
           plated.add(plate);
-          put(plate, row.plate.x, row.plate.up, z + 1, 1, 0, covered);
+          put(plate, row.plate.x, row.plate.up, z + 1, 1, 34 * (1 - row.plate.tab), covered);
         }
         put(n.el, row.x, row.up, z, n.side, row.down, covered);
         if (row.x > 1 && n.side === 1) covered = row.up;
@@ -458,12 +480,11 @@ const VinylDig = (function () {
         run(el, [{ transform: `translate(${away}px,0px) ${to}` }, { transform: `translate(0px,0px) ${to}` }], x);
       };
       rows().forEach(row => {
-        if (row.x > 22) return;             // lost in the dark anyway
-        arrive(nodes.get(list[row.i].id).el, row.x);
+                arrive(nodes.get(list[row.i].id).el, row.x);
         if (row.plate) arrive(plates[starts.get(row.i)], row.plate.x);
       });
       was.forEach((old, el) => {
-        if (now.has(el) || el.isConnected || old.x > 22) return;
+        if (now.has(el) || el.isConnected) return;
         bin.append(el);
         run(el, [{ transform: `translate(0px,0px) ${old.at}` }, { transform: `translate(${-away}px,0px) ${old.at}` }],
           old.x, () => el.remove());
