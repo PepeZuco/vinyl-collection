@@ -131,7 +131,7 @@ const VinylDig = (function () {
     root.innerHTML = `
       <div class="dig-scroll" tabindex="0" aria-label="Box of records. Up and down arrows flip, left and right change crate, Enter pulls the record out.">
         <div class="dig-tall"><div class="dig-stage">
-          <div class="dig-box"><div class="dig-rail l"></div><div class="dig-rail r"></div><div class="dig-bin"></div></div>
+          <div class="dig-box"><div class="dig-rail l"></div><div class="dig-rail r"></div><div class="dig-bin"><i class="dig-shade"></i></div></div>
           <div class="dig-lip"></div>
           <p class="dig-hint"><span>Pull down to flip, tap a sleeve to pull it out</span></p>
           <div class="dig-cap"><div aria-live="polite"><b></b><span></span></div><button type="button" class="dig-pull">Pull out</button></div>
@@ -144,7 +144,7 @@ const VinylDig = (function () {
         <button type="button" class="dig-next" aria-label="Next crate"><i class="ti ti-chevron-right"></i></button>
       </div>`;
     const q = s => root.querySelector(s);
-    const sc = q('.dig-scroll'), tall = q('.dig-tall'), stage = q('.dig-stage'), bin = q('.dig-bin');
+    const sc = q('.dig-scroll'), tall = q('.dig-tall'), stage = q('.dig-stage'), bin = q('.dig-bin'), shade = q('.dig-shade');
 
     let list = [], crates = [], starts = new Map(), plates = [];
     let box = boxFor({ w: 0, h: 0, top: 0, lip: 0 }), W = 0, H = 0;
@@ -178,31 +178,55 @@ const VinylDig = (function () {
       n.el.append(img);
     }
 
+    /* Writes a style only when it changed. Moving a sleeve is free, the phone
+     * slides a picture it already has; anything else makes it paint the sleeve
+     * again, and fifty of those in a frame is what drops frames. */
+    const written = new WeakMap();
+    function set(el, k, v) {
+      let was = written.get(el);
+      if (!was) written.set(el, was = {});
+      if (was[k] === v) return;
+      was[k] = v;
+      if (k === '--dim') el.style.setProperty(k, v); else el.style[k] = v;
+    }
+
     function put(el, x, up, z, side) {
       const s = box.size * side, at = pose(x, up, box, s);
       const left = (box.width - s) / 2;
-      el.style.width = el.style.height = s + 'px';
-      el.style.transformOrigin = at.tilt ? '50% 100%' : '50% 0';
-      el.style.transform = `translate(${left}px,${at.y}px) ` +
-        (at.tilt ? `perspective(${box.size * 5.4}px) rotateX(${-at.tilt}deg)` : `scale(${at.scale})`);
-      el.style.setProperty('--dim', at.dim);
-      el.style.zIndex = z;
-      el.style.visibility = 'visible';
+      set(el, 'width', s + 'px');
+      // Far back only a top edge shows, so only that much is kept as a picture.
+      // Not at real size, where a single in front leaves more of it in view.
+      set(el, 'height', (x > 6 && !real ? s * .3 : s) + 'px');
+      set(el, 'transformOrigin', at.tilt ? '50% 100%' : '50% 0');
+      set(el, 'transform', `translate(${left}px,${at.y}px) ` +
+        (at.tilt ? `perspective(${box.size * 5.4}px) rotateX(${-at.tilt}deg)` : `scale(${at.scale})`));
+      // The dark at the back is one still shade over them all (.dig-shade); only
+      // a sleeve being tipped carries its own, in steps too small to see.
+      set(el, '--dim', x < 0 ? (Math.round(at.dim * 25) / 25).toFixed(2) : '0');
+      set(el, 'zIndex', z);
+      set(el, 'visibility', 'visible');
     }
 
     function draw() {
       if (!list.length) return;
       const near = new Set();
-      plates.forEach(el => { el.style.visibility = 'hidden'; });
+      const plated = new Set();
       stack(p, list.length, i => starts.has(i), box.room).forEach(row => {
-        const r = list[row.i], n = sleeveNode(r), z = 2 * (list.length - row.i);
+        const r = list[row.i], n = sleeveNode(r), z = 3 * (list.length - row.i);
         near.add(r.id);
-        if (row.plate) put(plates[starts.get(row.i)], row.plate.x, row.plate.up, z + 1, 1);
+        if (row.plate) {
+          const plate = plates[starts.get(row.i)];
+          plated.add(plate);
+          put(plate, row.plate.x, row.plate.up, z + 1, 1);
+        }
         put(n.el, row.x, row.up, z, n.side);
         n.el.classList.toggle('out', r.id === outId);
         if (Math.abs(row.x) <= 4) loadCover(n);
       });
+      plates.forEach(el => { if (!plated.has(el)) set(el, 'visibility', 'hidden'); });
       nodes.forEach((n, id) => { if (!near.has(id)) { n.el.remove(); nodes.delete(id); } });
+      // Over everything still standing behind, under the one facing you.
+      set(shade, 'zIndex', 3 * (list.length - Math.floor(p)) - 1);
       // Flying past a hundred sleeves should not ask the server for all of them.
       clearTimeout(settle);
       settle = setTimeout(() => nodes.forEach(loadCover), 140);
@@ -252,6 +276,12 @@ const VinylDig = (function () {
       q('.dig-lip').style.height = q('.dig-cap').style.height = lip + 'px';
       q('.dig-hint').style.bottom = lip - 6 + 'px';
       q('.dig-box').style.width = box.width + 'px';
+      // The shade narrows towards the back exactly as the sleeves do in pose().
+      const over = 34, inset = 13 * (1 + over / box.room);
+      [['left', (box.width - box.size) / 2], ['width', box.size],
+       ['top', box.base - box.size - box.room - over], ['height', box.room + over]]
+        .forEach(([k, v]) => set(shade, k, v + 'px'));
+      set(shade, 'clipPath', `polygon(${inset}% 0,${100 - inset}% 0,100% 100%,0 100%)`);
       tall.style.height = H + Math.max(0, last()) * STEP + 'px';
       if (o.onMeasure) o.onMeasure(box);
     }

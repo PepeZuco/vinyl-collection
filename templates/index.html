@@ -2738,16 +2738,18 @@ body.dig-mode .bar{margin-top:12px}
 .dig-rec,.dig-plate{position:absolute;left:0;top:0;will-change:transform;backface-visibility:hidden}
 .dig .dig-rec{display:block;overflow:hidden;border-radius:2px;
   box-shadow:0 -3px 9px #0009,inset 0 1px #ffffff59}
-.dig-rec img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;pointer-events:none}
+.dig-rec img{position:absolute;left:0;top:0;width:100%;aspect-ratio:1;object-fit:cover;pointer-events:none}
 .dig-rec img.blur{filter:blur(18px);transform:scale(1.15)}
 .dig-blank{position:absolute;inset:0;padding:7% 8%;text-align:left;font-size:16px;line-height:1.3;color:#fff;
   background:linear-gradient(#0000004d,#0009)}
 .dig-blank b{display:block;font-size:24px;line-height:1.15;margin-bottom:6px}
 .dig-rec::after,.dig-plate::after{content:"";position:absolute;inset:0;background:#0b0705;opacity:var(--dim,0);pointer-events:none}
+.dig-shade{position:absolute;pointer-events:none;will-change:transform;
+  background:linear-gradient(to top,#0b070500,#0b0705a3 85%)}
 .dig-rec.out{opacity:0}
 .dig-plate{pointer-events:none;container-type:inline-size;background:#232224;border-radius:3px;
   box-shadow:0 -2px 6px #0008,inset 0 1px #ffffff2e}
-.dig-plate>b{position:absolute;left:6%;right:6%;top:16%;text-align:center;line-height:1;color:#f3f0e8;
+.dig-plate>b{position:absolute;left:6%;right:6%;top:16cqw;text-align:center;line-height:1;color:#f3f0e8;
   transform:scaleY(2.3);transform-origin:50% 0;white-space:nowrap}
 .dig .dig-plate button{pointer-events:auto;position:absolute;bottom:calc(100% - 2px);height:31px;max-width:84%;
   padding:0 14px;border-radius:5px 5px 0 0;background:linear-gradient(#323134,#232224);
@@ -2808,11 +2810,11 @@ body.dig-mode .bar{margin-top:12px}
 .dig-sheet-bar button i{font-size:19px}
 .dig-sheet-bar button:disabled{opacity:.25}
 .dig-sheet-bar .back{color:var(--accent)}
-.dig-hold{position:relative;width:min(64%,38vh);aspect-ratio:1;touch-action:none;cursor:grab;transform-origin:0 0}
+.dig-hold{position:relative;width:min(64%,38vh);aspect-ratio:1;touch-action:none;cursor:grab;transform-origin:0 0;will-change:transform}
 .dig-cover{position:absolute;inset:0;border-radius:2px;overflow:hidden;box-shadow:0 14px 40px #0009}
 .dig-cover img{width:100%;height:100%;object-fit:cover;display:block;pointer-events:none}
-.dig-disc{position:absolute;inset:2%;transition:transform .55s cubic-bezier(.2,.8,.3,1);container-type:inline-size}
-.dig-disc .disc{--d:100cqw}
+.dig-disc{position:absolute;inset:2%;will-change:transform;transition:transform .55s cubic-bezier(.2,.8,.3,1);container-type:inline-size}
+.dig-disc .disc{--d:100cqw;will-change:transform}
 .dig-sheet.play .dig-disc{transform:translateX(48%)}
 .dig-sheet.play .dig-disc .disc{animation:idle-spin 4s linear infinite}
 .dig-sheet.play .dig-sheet-bar{opacity:1}
@@ -6174,7 +6176,9 @@ function digShowTab(tab) {
   if (r) digFill(r);
 }
 
-/* The flight between the box and the page: up out of the box first, then over.
+/* The flight between the box and the page: up out of the box, then over, as one
+ * movement that never stops halfway. Spelled out in small steps because two
+ * eased halves would each come to rest where they meet.
  * Measured at the moment it starts, so it is right wherever the box stands. */
 function digPath() {
   const from = digBox.nodeOf(digHeld), to = digSheetEl().querySelector('.dig-hold');
@@ -6183,9 +6187,13 @@ function digPath() {
   if (!a.width || !b.width) return null;
   const s = a.width / b.width, x = a.left - b.left, y = a.top - b.top;
   const lift = Math.min(a.height * .42, window.innerHeight * .3);
-  return [{ transform: `translate(${x}px,${y}px) scale(${s})` },
-          { transform: `translate(${x}px,${y - lift}px) scale(${s * 1.03})`, offset: .45, easing: 'cubic-bezier(.4,0,.2,1)' },
-          { transform: 'none' }];
+  const ease = t => { t = Math.max(0, Math.min(1, t)); return t * t * t * (t * (t * 6 - 15) + 10); };
+  const path = [];
+  for (let i = 0; i <= 30; i++) {
+    const t = i / 30, over = ease((t - .15) / .85), up = lift * ease(t / .5) * (1 - over);
+    path.push({ transform: `translate(${(x * (1 - over)).toFixed(2)}px,${(y * (1 - over) - up).toFixed(2)}px) scale(${(s + (1 - s) * over).toFixed(4)})` });
+  }
+  return path;
 }
 
 function digPull(r, focus) {
@@ -6210,7 +6218,7 @@ function digPull(r, focus) {
   };
   if (!path) { settled(); return; }
   veil.animate([{ opacity: 0 }, { opacity: 0, offset: .35 }, { opacity: 1 }], { duration: 680 });
-  digMotion = el.querySelector('.dig-hold').animate(path, { duration: 680, easing: 'cubic-bezier(.3,0,.3,1)' });
+  digMotion = el.querySelector('.dig-hold').animate(path, { duration: 680 });
   digMotion.onfinish = settled;
 }
 
@@ -6235,8 +6243,7 @@ function digPutBack() {
   if (!path) { done(); return; }
   el.classList.remove('play');
   path.reverse();
-  path[1].offset = .55;
-  const o = { duration: 560, delay: 220, easing: 'cubic-bezier(.3,0,.3,1)', fill: 'forwards' };
+  const o = { duration: 560, delay: 220, fill: 'forwards' };
   const veil = el.querySelector('.dig-veil').animate([{ opacity: 1 }, { opacity: 0 }], Object.assign({}, o, { duration: 400 }));
   digMotion = hold.animate(path, o);
   digMotion.onfinish = () => { const m = digMotion; done(); m.cancel(); veil.cancel(); };
