@@ -86,3 +86,11 @@ test('a single is never lost below the window at real size', () => {
   const roomy = D.boxFor(Object.assign({ real: true, pxPerMm: 1 }, DESK, { h: 1400 }));
   assert.strictEqual(D.pose(0, 0, roomy, roomy.size / 2).y + roomy.size / 2, roomy.base, 'it stands on the floor');
 });
+
+test('the last tipped sleeve slides out behind the lip before it is dropped', () => {
+  [PHONE, DESK, Object.assign({ real: true, pxPerMm: 3.78 }, DESK)].forEach(o => {
+    const b = D.boxFor(o), top = x => D.pose(x, 0, b, b.size).y + b.size - b.size * .28;
+    assert.ok(top(-(D.AHEAD + 1)) >= o.h - o.lip, 'it is still in view when it goes');
+    for (let t = 1; t <= D.AHEAD; t += .25) assert.ok(top(-t - .25) > top(-t), 'it stood still');
+  });
+});

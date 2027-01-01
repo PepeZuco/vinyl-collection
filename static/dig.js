@@ -61,6 +61,8 @@ const VinylDig = (function () {
              floor: base <= h - lip,
              // a tipped sleeve keeps its top edges in view even when the base is not
              fallen: Math.min(base, h - lip + size * .27 - 96),
+             // how far a tipped sleeve has to slide to be gone behind the lip
+             sink: h - lip - Math.min(base, h - lip + size * .27 - 96) + size * .28 + 10,
              width: Math.min(w, size / .8) };
   }
 
@@ -87,6 +89,14 @@ const VinylDig = (function () {
     return out;
   }
 
+  /* How far a tipped sleeve has slid down the pile, `u` flips after it fell.
+   * Slowly at first, then faster, so that by the time it is no longer drawn
+   * (AHEAD + 1 flips) it has gone behind the lip rather than vanished. */
+  function slide(u, box) {
+    if (u <= 0) return 0;
+    return 11 * u + Math.max(0, box.sink - 11 * AHEAD) * Math.pow(u / AHEAD, 3);
+  }
+
   /* Where a sleeve of side `side` is drawn. `tilt` is zero while it stands. */
   function pose(x, up, box, side) {
     const rise = box.floor ? 0 : box.size - side;
@@ -96,7 +106,7 @@ const VinylDig = (function () {
     }
     const t = -x, f = Math.min(t, 1), ease = 1 - (1 - f) * (1 - f);
     const base = box.base + (box.fallen - box.base) * ease;
-    return { y: base - rise * (1 - ease) - side + 13 * f + clamp(t - 1, 0, 5) * 11, scale: 1, tilt: TILT * ease, dim: .34 * f };
+    return { y: base - rise * (1 - ease) - side + 13 * f + slide(t - 1, box), scale: 1, tilt: TILT * ease, dim: .34 * f };
   }
 
   /* Which crate holds position i, and where in it. */
@@ -401,6 +411,15 @@ const VinylDig = (function () {
       neighbour: d => list[front + d] || null,
       /* Leave a gap where a record was pulled from; null puts it back. */
       hold(id) { outId = id; draw(); },
+      /* The edge the facing sleeve stands behind, in window coordinates: the top
+       * of whatever is tipped in front of it, and the tab sticking up from it. */
+      slot() {
+        const before = list[front - 1] && nodes.get(list[front - 1].id);
+        const plate = starts.has(front) ? plates[starts.get(front)] : null;
+        const tops = [q('.dig-lip'), before && before.el, plate].filter(Boolean)
+          .map(el => el.getBoundingClientRect().top);
+        return { y: Math.min(...tops), tab: plate ? plate.firstChild.getBoundingClientRect() : null };
+      },
       nodeOf: id => (nodes.get(id) || {}).el || null,
       setScale(on, scale) {
         real = !!on; pxPerMm = cleanScale(scale);
@@ -410,7 +429,7 @@ const VinylDig = (function () {
     };
   }
 
-  return { SLEEVE_MM, CARD_MM, DEFAULT_PX_PER_MM, STEP, cleanScale, boxFor, stack, pose,
+  return { SLEEVE_MM, CARD_MM, DEFAULT_PX_PER_MM, STEP, AHEAD, cleanScale, boxFor, stack, pose,
            crateAt, cratesFrom, mount };
 })();
 

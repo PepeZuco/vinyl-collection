@@ -2811,7 +2811,8 @@ body.dig-mode .bar{margin-top:12px}
 .dig-sheet-bar button:disabled{opacity:.25}
 .dig-sheet-bar .back{color:var(--accent)}
 .dig-hold{position:relative;width:min(64%,38vh);aspect-ratio:1;touch-action:none;cursor:grab;transform-origin:0 0;will-change:transform}
-.dig-cover{position:absolute;inset:0;border-radius:2px;overflow:hidden;box-shadow:0 14px 40px #0009}
+.dig-cover{position:absolute;inset:0;border-radius:2px;overflow:hidden;box-shadow:0 -3px 9px #0009;transition:box-shadow .25s}
+.dig-sheet.play .dig-cover{box-shadow:0 14px 40px #0009}
 .dig-cover img{width:100%;height:100%;object-fit:cover;display:block;pointer-events:none}
 .dig-disc{position:absolute;inset:2%;will-change:transform;transition:transform .55s cubic-bezier(.2,.8,.3,1);container-type:inline-size}
 .dig-disc .disc{--d:100cqw;will-change:transform}
@@ -6186,14 +6187,29 @@ function digPath() {
   const a = from.getBoundingClientRect(), b = to.getBoundingClientRect();
   if (!a.width || !b.width) return null;
   const s = a.width / b.width, x = a.left - b.left, y = a.top - b.top;
-  const lift = Math.min(a.height * .42, window.innerHeight * .3);
+  // high enough to clear the sleeves in front, if the window has that much
+  const lift = Math.max(20, Math.min(Math.max(a.height * .42, a.bottom - digBox.slot().y + 12), a.top - 8));
   const ease = t => { t = Math.max(0, Math.min(1, t)); return t * t * t * (t * (t * 6 - 15) + 10); };
   const path = [];
   for (let i = 0; i <= 30; i++) {
-    const t = i / 30, over = ease((t - .15) / .85), up = lift * ease(t / .5) * (1 - over);
+    const t = i / 30, over = ease((t - .3) / .7), up = lift * ease(t / .6) * (1 - over);
     path.push({ transform: `translate(${(x * (1 - over)).toFixed(2)}px,${(y * (1 - over) - up).toFixed(2)}px) scale(${(s + (1 - s) * over).toFixed(4)})` });
   }
   return path;
+}
+
+/* While it flies, the record is cut off where the sleeves in front of it begin,
+ * so it goes in behind them instead of landing on top. The cut is on the frame
+ * around it, which stands still: cutting the record itself would repaint it at
+ * every step. */
+function digClip(on) {
+  const el = digSheetEl().querySelector('.dig-sheet-in');
+  if (!on) { el.style.clipPath = ''; return; }
+  const { y, tab } = digBox.slot(), at = el.getBoundingClientRect();
+  const px = (x, top) => `${(x - at.left).toFixed(1)}px ${(top - at.top).toFixed(1)}px`;
+  const w = window.innerWidth;
+  const notch = tab && tab.top < y ? [px(tab.right, y), px(tab.right, tab.top), px(tab.left, tab.top), px(tab.left, y)] : [];
+  el.style.clipPath = `polygon(${[px(0, 0), px(w, 0), px(w, y), ...notch, px(0, y)].join(',')})`;
 }
 
 function digPull(r, focus) {
@@ -6213,12 +6229,14 @@ function digPull(r, focus) {
   const settled = () => {
     digMotion = null;
     if (digHeld === null) return;
+    digClip(false);
     el.classList.add('play');
     el.querySelector('.back').focus({ preventScroll: true });
   };
   if (!path) { settled(); return; }
-  veil.animate([{ opacity: 0 }, { opacity: 0, offset: .35 }, { opacity: 1 }], { duration: 680 });
-  digMotion = el.querySelector('.dig-hold').animate(path, { duration: 680 });
+  digClip(true);
+  veil.animate([{ opacity: 0 }, { opacity: 0, offset: .4 }, { opacity: 1 }], { duration: 760 });
+  digMotion = el.querySelector('.dig-hold').animate(path, { duration: 760 });
   digMotion.onfinish = settled;
 }
 
@@ -6228,6 +6246,7 @@ function digShut() {
   if (digMotion) { digMotion.onfinish = null; digMotion.cancel(); digMotion = null; }
   const el = digSheetEl();
   el.classList.remove('on', 'play');
+  digClip(false);
   el.querySelector('.dig-veil').style.opacity = 0;
   digHeld = null;
   digBox.hold(null);
@@ -6243,7 +6262,9 @@ function digPutBack() {
   if (!path) { done(); return; }
   el.classList.remove('play');
   path.reverse();
-  const o = { duration: 560, delay: 220, fill: 'forwards' };
+  const o = { duration: 720, delay: 260, fill: 'forwards' };
+  // once the details have faded, or the cut would be seen crossing them
+  setTimeout(() => { if (digMotion) digClip(true); }, 300);
   const veil = el.querySelector('.dig-veil').animate([{ opacity: 1 }, { opacity: 0 }], Object.assign({}, o, { duration: 400 }));
   digMotion = hold.animate(path, o);
   digMotion.onfinish = () => { const m = digMotion; done(); m.cancel(); veil.cancel(); };
