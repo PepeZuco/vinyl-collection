@@ -2290,7 +2290,7 @@ html{overflow-x:clip}
   :root{--nav-h:0px}
   #addBtn{display:none}
   /* clears the fixed 58px bar plus whatever the device reserves below it */
-  .app{padding-bottom:calc(90px + env(safe-area-inset-bottom, 0px))}
+  .app{padding-bottom:calc(32px + var(--tabbar-h))}
 }
 
 /* ── guided tour ───────────────────────────────────────────────────────────
@@ -2328,7 +2328,7 @@ html{overflow-x:clip}
 @keyframes tour-in{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
 @media(max-width:760px){
   /* above the 58px tab bar and whatever the device reserves under it */
-  .tour-offer{left:16px;right:16px;width:auto;bottom:calc(74px + env(safe-area-inset-bottom, 0px))}
+  .tour-offer{left:16px;right:16px;width:auto;bottom:calc(16px + var(--tabbar-h))}
 }
 @media (prefers-reduced-motion:reduce){
   .tour-spot,.tour-card,.tour-progress span{transition:none}
@@ -2337,24 +2337,23 @@ html{overflow-x:clip}
 
 /* mobile bottom tab bar — replaces the top nav-tabs */
 .mobile-tabbar{display:none}
+/* What the bar takes off the bottom of a phone. The home indicator claims about
+   34px but is drawn in the lowest 13, so half of the claim clears it; paying all
+   of it left the tabs floating over an empty strip. */
+:root{--tabbar-pad:calc(env(safe-area-inset-bottom,0px) * .5);--tabbar-h:calc(58px + var(--tabbar-pad))}
 @media(max-width:760px){
   .mobile-tabbar{
     display:flex;align-items:center;justify-content:space-around;
     position:fixed;left:0;right:0;bottom:0;z-index:80;
     background:var(--surface);border-top:1px solid var(--border);
-    /* The bar is 58px of chrome PLUS whatever the home indicator claims, not
-       58px shared between them. box-sizing:border-box is global here, so the
-       old `height:58px` with a padding-bottom of env(safe-area-inset-bottom)
-       spent the inset out of the 58px — on a notched iPhone that left about
-       24px of usable bar and visibly squashed the icons and their labels.
-       Growing the height instead makes the inset clearance, which is what it
-       is for. */
-    height:calc(58px + env(safe-area-inset-bottom,0px));
-    padding-bottom:env(safe-area-inset-bottom,0px);
+    /* 58px of chrome PLUS the clearance, not shared between them: box-sizing is
+       border-box here, and padding taken out of the 58px squashes the icons. */
+    height:var(--tabbar-h);
+    padding-bottom:var(--tabbar-pad);
   }
   .mtab-item{
     display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;
-    flex:1;height:100%;border:none;background:transparent;
+    flex:1;min-width:0;height:100%;border:none;background:transparent;
     color:color-mix(in srgb, var(--text) 50%, transparent);
     font-family:var(--font);font-size:10px;font-weight:600;text-transform:uppercase;
     letter-spacing:.04em;cursor:pointer;transition:color .15s;
@@ -2365,7 +2364,8 @@ html{overflow-x:clip}
   .mtab-item.active{color:var(--accent);font-weight:700}
   .mtab-item.active .mtab-icon-wrap{background:color-mix(in srgb, var(--accent) 16%, transparent)}
   .mtab-fab{
-    position:absolute;left:50%;top:-20px;transform:translateX(-50%);
+    /* a slot of its own in the row: raised over the edge it covered the page */
+    flex:0 0 46px;margin:0 4px;
     width:46px;height:46px;border-radius:50%;border:none;
     background:var(--accent);color:#141414;font-size:20px;
     display:flex;align-items:center;justify-content:center;cursor:pointer;
@@ -2718,17 +2718,20 @@ body:not(.is-authed) .bar-views,body:not(.is-authed) #accViews{display:none!impo
    ways to cut crates stay in view. Its scene is the same in both themes, the
    way a crate is; the record you pull out follows the theme. */
 body.dig-mode{overflow:hidden}
+/* On the home screen the page runs under the clock, and iOS blurs whatever is
+   there and for some 40px below. Nothing to read or press goes in that strip. */
+:root{--clear-top:calc(env(safe-area-inset-top,0px) * 1.6)}
 body.dig-mode .shelf-summary,body.dig-mode:not(.dig-bar) :is(#siteHeader,#filterBar),
 body.dig-mode #siteHeader .logo-row{display:none}
-body.dig-mode #siteHeader{justify-content:flex-end;padding:calc(10px + env(safe-area-inset-top,0px)) 0 0;margin:0;border:0}
+body.dig-mode #siteHeader{justify-content:flex-end;padding:calc(8px + var(--clear-top)) 0 0;margin:0;border:0}
 body.dig-mode .nav-tabs{margin-bottom:0}
 body.dig-mode .bar{margin:10px 0 0}
-.dig{position:fixed;left:0;right:0;top:var(--dig-top,0px);bottom:0;overflow:hidden;color:#e8e8e0;
-  background:radial-gradient(120% 60% at 50% 62%,#35271b,#17110d 60%,#0c0a09)}
+.dig{--pad:var(--dig-pad,var(--clear-top));position:fixed;left:0;right:0;top:var(--dig-top,0px);bottom:0;overflow:hidden;color:#e8e8e0;
+  background:#0c0a09 radial-gradient(120% 60% at 50% 62%,#35271b,#17110d 60%,#0c0a09)}
 .dig button{font-family:var(--font);color:inherit;background:none;border:0;padding:0;cursor:pointer}
 .dig button:focus-visible,.dig-scroll:focus-visible{outline:2px solid #f1c23f;outline-offset:-2px}
 /* touch-action: the box moves itself, see static/dig.js */
-.dig-scroll{position:absolute;inset:0;overflow:hidden;touch-action:none;outline:0;cursor:grab;
+.dig-scroll{position:absolute;inset:var(--pad) 0 0;overflow:hidden;touch-action:none;outline:0;cursor:grab;
   user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 .dig-box{position:absolute;top:0;bottom:0;left:50%;transform:translateX(-50%)}
 .dig-bin{position:absolute;inset:0;isolation:isolate}
@@ -2769,7 +2772,7 @@ body.dig-mode .bar{margin:10px 0 0}
 .dig-hint{position:absolute;left:0;right:0;margin:0;text-align:center;font-size:15px;pointer-events:none;transition:opacity .4s}
 .dig-hint span{display:inline-block;background:#17110de6;padding:7px 14px;border-radius:5px}
 .dig-hint.gone{opacity:0}
-.dig-top{position:absolute;z-index:2;top:0;left:0;right:0;height:52px;display:flex;align-items:center;gap:8px;padding:0 20px;
+.dig-top{position:absolute;z-index:2;top:var(--pad);left:0;right:0;height:52px;display:flex;align-items:center;gap:8px;padding:0 20px;
   background:#0c0a09}
 .dig .dig-top button{flex:none;height:36px;padding:0 13px;border-radius:5px;font-size:14px;color:#c9c5ba;white-space:nowrap;position:relative}
 .dig .dig-top button::after{content:"";position:absolute;inset:-4px 0}
@@ -2781,7 +2784,7 @@ body.dig-mode .bar{margin:10px 0 0}
 .dig-more[aria-expanded="true"]{background:#ffffff1f}
 .dig-crates{display:flex;gap:2px;overflow:auto hidden;scrollbar-width:none;padding:4px 0}
 .dig-crates::-webkit-scrollbar{display:none}
-.dig-head{position:absolute;top:48px;left:0;right:0;display:flex;align-items:center;justify-content:center;
+.dig-head{position:absolute;top:calc(48px + var(--pad));left:0;right:0;display:flex;align-items:center;justify-content:center;
   padding:0 8px 14px;background:linear-gradient(#0c0a09 55%,#0c0a0900);pointer-events:none}
 .dig-head button{pointer-events:auto;width:44px;height:44px;flex:none;font-size:20px}
 .dig-head button:disabled{opacity:.25;cursor:default}
@@ -2816,8 +2819,8 @@ body.dig-mode .bar{margin:10px 0 0}
 .dig-sheet.on{visibility:visible}
 .dig-veil{position:fixed;inset:0;background:var(--bg);opacity:0}
 .dig-sheet-in{position:relative;min-height:100%;max-width:1160px;margin:auto;
-  padding:calc(62px + env(safe-area-inset-top,0px)) 20px calc(40px + env(safe-area-inset-bottom,0px))}
-.dig-sheet-bar{position:absolute;z-index:4;left:12px;right:12px;top:calc(8px + env(safe-area-inset-top,0px));display:flex;gap:4px;align-items:center;
+  padding:calc(62px + var(--clear-top)) 20px calc(40px + env(safe-area-inset-bottom,0px))}
+.dig-sheet-bar{position:absolute;z-index:4;left:12px;right:12px;top:calc(8px + var(--clear-top));display:flex;gap:4px;align-items:center;
   opacity:0;transition:opacity .2s}
 .dig-sheet-bar .sp{flex:1}
 .dig-sheet-bar button{min-width:44px;height:44px;padding:0 10px;border:0;background:none;color:var(--text);font:600 15px var(--font);cursor:pointer}
@@ -2842,7 +2845,7 @@ body.dig-mode .bar{margin:10px 0 0}
   .dig-info{margin-top:0}
 }
 @media(max-width:760px){
-  .dig{bottom:calc(58px + env(safe-area-inset-bottom,0px))}
+  .dig{bottom:var(--tabbar-h)}
   .dig-now{min-width:0;padding:0 2px;flex:1}
   .dig-head{padding-left:52px;padding-right:8px}
   .dig-top{padding:0 0 0 12px}
@@ -6128,8 +6131,11 @@ function digPlace() {
   if (!digBox || !digOn()) return;
   const above = [document.querySelector('.nav-tabs'), document.getElementById('filterBar')]
     .map(el => el.getBoundingClientRect()).filter(b => b.height).map(b => b.bottom);
-  digBox.root.style.setProperty('--dig-top', above.length
-    ? Math.round(Math.max(...above) + 8) + 'px' : 'env(safe-area-inset-top, 0px)');
+  const style = digBox.root.style;
+  if (above.length) {
+    style.setProperty('--dig-top', Math.round(Math.max(...above) + 8) + 'px');
+    style.setProperty('--dig-pad', '0px');      // what is above has cleared the clock
+  } else { style.removeProperty('--dig-top'); style.removeProperty('--dig-pad'); }
   digSize();
 }
 
