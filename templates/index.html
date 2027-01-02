@@ -1567,7 +1567,7 @@ html{overflow-x:clip}
 .scan-badge-maybe{background:rgba(0,0,0,.72);color:#f3e2b3}
 .scan-google .ext{opacity:.55;font-size:13px}
 @media(max-width:760px){
-  #scanOverlay{padding:0;align-items:stretch}
+  #scanOverlay{padding:0;align-items:stretch;top:var(--vvt,0px);bottom:auto;height:var(--vvh,100%)}
   /* Full-bleed, so it owns its own clearance the way #formOverlay does. Without
      the top inset the head's "back to the form" button renders underneath the
      clock — and since that button is the only way out of the results, a search
@@ -3530,8 +3530,21 @@ body.dig-mode .bar{margin:10px 0 0}
     border:1.5px solid color-mix(in srgb,var(--text) 28%,var(--border));color:var(--text)}
   #formOverlay .modal-foot #formBackBtn:disabled{opacity:.4}
   #formOverlay .modal-foot .btn.hidden-phone{display:none}
-  /* the draft flag moves off the footer, onto the rail line */
-  #formOverlay .draft-flag{position:absolute;right:14px;margin:0}
+  /* the draft flag sits on the rail line here; rebuildFormChrome moves it */
+  #formOverlay .form-rail-label .draft-flag{margin:0 12px 0 auto;font-size:10.5px;color:#5FBF7A}
+
+  /* While the keyboard is up (.kb-open, from syncViewportHeight) the fields get
+     everything it leaves. The rail and the Back/Next row took three fifths of
+     that, leaving one field on screen — and iOS's own previous/next arrows do
+     nothing when the field they would go to is scrolled out of sight. Save
+     stays in the head; the rest returns with the full height. */
+  .kb-open #formOverlay .sheet-grab,.kb-open #formOverlay .form-rail,
+  .kb-open #formOverlay .form-rail-label,.kb-open #formOverlay .queue-strip,
+  .kb-open #formOverlay .modal-foot,.kb-open #scanOverlay .scan-foot,
+  .kb-open #scanOverlay .scan-readout{display:none}
+  /* iOS floats its arrow bar over the page below the sheet. Painted over, so
+     the tab bar does not show through it. */
+  .kb-open #formOverlay,.kb-open #scanOverlay{box-shadow:0 0 0 100vh var(--surface)}
 
   /* ── task 8: the edit root screen ────────────────────────────────────────
      Editing opens a section list instead of the wizard: four rows previewing
@@ -9708,6 +9721,7 @@ function rebuildFormChrome(){
       VinylPhoneForm.STEPS[formStep - 1].phone;
     document.getElementById('formRailCount').textContent = `${formStep} / ${FORM_STEPS.length}`;
     document.getElementById('formHeadSaveSlot').appendChild(save);
+    document.getElementById('formRailCount').before(document.getElementById('draftFlag'));
   } else {
     rail.innerHTML = '';
     spine.innerHTML = FORM_STEPS.map(st => `
@@ -9717,6 +9731,7 @@ function rebuildFormChrome(){
         <span class="fstep-t"><b>${st.label}</b><small>${st.sub}</small></span>
       </button>`).join('');
     document.getElementById('formFootSaveSlot').appendChild(save);
+    document.querySelector('#formOverlay .modal-foot').prepend(document.getElementById('draftFlag'));
   }
 
   /* On the last step there is nowhere to advance to. Today the next button
@@ -16875,20 +16890,75 @@ function syncViewportHeight(){
   const root = document.documentElement;
   root.style.setProperty('--vvh', vv.height + 'px');
   root.style.setProperty('--vvt', vv.offsetTop + 'px');
+
+  // Nothing says "the keyboard is open"; what shows is the window losing a
+  // third of its height without getting any narrower.
+  if (vv.width !== fullViewport.width) fullViewport = {width: vv.width, height: 0};
+  fullViewport.height = Math.max(fullViewport.height, vv.height);
+  const open = isPhone() && fullViewport.height - vv.height > 120;
+  if (open === root.classList.contains('kb-open')) return;
+  root.classList.toggle('kb-open', open);
+  // The rail and footer have just left or come back, so the field moved.
+  if (open) centreField(document.activeElement);
 }
+let fullViewport = {width: 0, height: 0};
 if (window.visualViewport){
   ['resize','scroll'].forEach(e => window.visualViewport.addEventListener(e, syncViewportHeight));
   syncViewportHeight();
 }
 
-/* A field focused behind the keyboard has to be scrolled clear, and the
- * scroll has to wait for the keyboard's animation: issued during it, the
- * scroll is measured against the pre-keyboard viewport and undoes itself. */
+const FORM_FIELDS = ['input','textarea','select']
+  .flatMap(t => [`#formOverlay ${t}`, `#scanOverlay ${t}`]).join(',');
+
+/* Puts a field in the middle of its own scrolling box, so the ones before and
+ * after it are on screen too. Not scrollIntoView: that also scrolls the page
+ * behind the sheet, and iOS then has two offsets to disagree about. */
+function centreField(f){
+  const box = f && f.matches && f.matches(FORM_FIELDS) && f.closest('.modal-body,.scan-body');
+  if (!box) return;
+  const b = box.getBoundingClientRect(), r = f.getBoundingClientRect();
+  box.scrollTop += r.top - b.top - Math.max(0, (b.height - r.height) / 2);
+}
+
+/* The fields of the step on screen that are typed into, in order. Pickers and
+ * ticks are left out: focusing one closes the keyboard. */
+function typedFields(){
+  return [...document.querySelectorAll('#formOverlay input,#formOverlay textarea')].filter(f => {
+    if (f.disabled || (f.tagName === 'INPUT' && !['text','number','url','search'].includes(f.type))) return false;
+    for (let el = f; el && el.id !== 'formOverlay'; el = el.parentElement)
+      if (el.inert || getComputedStyle(el).display === 'none') return false;
+    return true;
+  });
+}
+
+/* Centred once the keyboard has finished arriving: measured during its
+ * animation, the box still has its old height. Between two fields it is already
+ * up and there is nothing to wait for. */
 document.addEventListener('focusin', e => {
-  if (!isPhone() || !e.target.closest) return;
-  const f = e.target.closest('#formOverlay input,#formOverlay textarea,#formOverlay select');
-  if (!f) return;
-  setTimeout(() => f.scrollIntoView({block:'center', behavior:'smooth'}), 300);
+  const f = e.target;
+  if (!isPhone() || !f.matches || !f.matches(FORM_FIELDS)) return;
+  const fields = typedFields(), at = fields.indexOf(f);
+  // The key itself says what it will do. The hint field has its own Enter.
+  if (at >= 0 && f.tagName === 'INPUT' && f.id !== 'scanWordsInput')
+    f.enterKeyHint = at < fields.length - 1 ? 'next' : 'done';
+  if (document.documentElement.classList.contains('kb-open')) centreField(f);
+  setTimeout(() => { if (document.activeElement === f) centreField(f); }, 300);
+});
+
+/* Return goes to the next field, under the thumb that just finished typing. A
+ * note keeps its line breaks. */
+document.addEventListener('keydown', e => {
+  const f = e.target;
+  if (e.key !== 'Enter' || e.isComposing || e.defaultPrevented || !isPhone()
+      || f.tagName !== 'INPUT') return;
+  const at = typedFields().indexOf(f);
+  if (at < 0) return;
+  e.preventDefault();
+  // Leaving a field can redraw its list (songs, artists) and take the next one
+  // with it, so it is looked up again, by place, when that happens.
+  const next = typedFields()[at + 1];
+  if (next) next.focus(); else f.blur();
+  if (next && !next.isConnected) (typedFields()[at + 1] || f).focus();
 });
 
 /* Drag the sheet down to dismiss — what a thumb tries first.

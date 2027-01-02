@@ -228,20 +228,23 @@ test('the page boots on a phone without throwing', async () => {
 // desktop, where the layout viewport already shrinks for the keyboard and the
 // extra scroll would just be a jump nobody asked for.
 
-test('focusing a form field on a phone schedules a scroll clear of the keyboard', async () => {
+const box = (top, height) => () => ({ top, height, bottom: top + height });
+
+test('a focused field is centred in the form, without scrolling the page behind it', async () => {
   const { win, doc } = await boot({ phone: true });
   try {
     win.openAdd();
-    const field = $(doc, '#fAlbum');
-    assert.ok(field, 'the form did not render its album field');
-
-    const calls = [];
-    win.Element.prototype.scrollIntoView = function (opts) { calls.push({ el: this, opts }); };
-    field.dispatchEvent(new win.Event('focusin', { bubbles: true }));
+    win.skipLookup();
+    const field = $(doc, '#fAlbum'), body = field.closest('.modal-body');
+    let page = 0;
+    win.Element.prototype.scrollIntoView = () => { page++; };
+    body.getBoundingClientRect = box(100, 300);
+    field.getBoundingClientRect = box(500, 50);
+    field.focus();
     await new Promise(r => setTimeout(r, 350));    // past the 300ms keyboard wait
 
-    assert.strictEqual(calls.length, 1, 'scrollIntoView was not called exactly once');
-    assert.strictEqual(calls[0].el, field);
+    assert.strictEqual(body.scrollTop, 275, '500 down, wanted at 225');
+    assert.strictEqual(page, 0);
   } finally {
     win.close();
   }
@@ -251,14 +254,91 @@ test('the same focus does nothing on desktop', async () => {
   const { win, doc } = await boot({ phone: false });
   try {
     win.openAdd();
-    const field = $(doc, '#fAlbum');
-
-    let called = false;
-    win.Element.prototype.scrollIntoView = function () { called = true; };
-    field.dispatchEvent(new win.Event('focusin', { bubbles: true }));
+    const field = $(doc, '#fAlbum'), body = field.closest('.modal-body');
+    body.getBoundingClientRect = box(100, 300);
+    field.getBoundingClientRect = box(500, 50);
+    field.focus();
     await new Promise(r => setTimeout(r, 350));
+    assert.strictEqual(body.scrollTop, 0, 'the desktop layout does not need this scroll');
+  } finally {
+    win.close();
+  }
+});
 
-    assert.strictEqual(called, false, 'the desktop layout does not need this scroll');
+const enter = (win, el) => el.dispatchEvent(
+  new win.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+
+test('Return walks the typed fields in order and lets go of the last one', async () => {
+  const { win, doc } = await boot({ phone: true });
+  try {
+    win.openAdd();
+    win.skipLookup();
+    $(doc, '#fArtist').focus();
+    const walked = [];
+    for (let i = 0; i < 12 && doc.activeElement !== doc.body; i++) {
+      walked.push([doc.activeElement.id, doc.activeElement.enterKeyHint]);
+      enter(win, doc.activeElement);
+    }
+    assert.deepStrictEqual(walked, [['fArtist', 'next'], ['fAlbum', 'next'], ['fYear', 'next'],
+      ['fCountry', 'next'], ['fPlays', 'next'], ['fSpotifyUrl', 'done']]);
+  } finally {
+    win.close();
+  }
+});
+
+test('Return still breaks the line in a note, and moves nothing on desktop', async () => {
+  const phone = await boot({ phone: true });
+  try {
+    phone.win.openAdd();
+    phone.win.setFormStep(3);
+    const note = $(phone.doc, '#fNoteText');
+    note.focus();
+    assert.strictEqual(enter(phone.win, note), true, 'the key was swallowed');
+    assert.strictEqual(phone.doc.activeElement, note);
+  } finally {
+    phone.win.close();
+  }
+  const desk = await boot({ phone: false });
+  try {
+    desk.win.openAdd();
+    $(desk.doc, '#fArtist').focus();
+    enter(desk.win, $(desk.doc, '#fArtist'));
+    assert.strictEqual(desk.doc.activeElement.id, 'fArtist');
+  } finally {
+    desk.win.close();
+  }
+});
+
+test('the keyboard gives the fields the rail and the footer, and gives them back', async () => {
+  const { win, doc } = await boot({ phone: true });
+  try {
+    const sees = height => {
+      win.visualViewport = { width: 393, height, offsetTop: 0 };
+      win.syncViewportHeight();
+      return doc.documentElement.classList.contains('kb-open');
+    };
+    win.openAdd();
+    assert.strictEqual(sees(852), false);
+    assert.strictEqual(sees(800), false, 'a toolbar is not a keyboard');
+    assert.strictEqual(sees(434), true);
+    assert.strictEqual(sees(852), false);
+    win.visualViewport = { width: 852, height: 393, offsetTop: 0 };
+    win.syncViewportHeight();
+    assert.strictEqual(doc.documentElement.classList.contains('kb-open'), false,
+      'turning the phone is not a keyboard either');
+  } finally {
+    win.close();
+  }
+});
+
+test('the draft flag is on the rail line on a phone and in the footer on desktop', async () => {
+  const { win, doc } = await boot({ phone: true });
+  try {
+    win.openAdd();
+    assert.ok($(doc, '#formRailLabelRow #draftFlag'));
+    win.__setPhone(false);
+    win.rebuildFormChrome();
+    assert.ok($(doc, '#formOverlay .modal-foot #draftFlag'));
   } finally {
     win.close();
   }
