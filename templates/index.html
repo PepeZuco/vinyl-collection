@@ -7762,7 +7762,7 @@ function dmTracksTabHTML(r) {
   if (!list.length) {
     return header + `<div class="tl-none">no tracklist yet
       ${authed ? `<div style="margin-top:10px">
-        <button class="btn btn-sm" onclick="openEdit(${r.id});setFormStep(4)">
+        <button class="btn btn-sm" onclick="openEdit(${r.id});openEditSection(4)">
           <i class="ti ti-plus"></i> add the songs</button></div>` : ''}
     </div>`;
   }
@@ -9653,9 +9653,9 @@ function openEdit(id){
   updateRatingUI();
   document.getElementById('formSaveBtn').onclick=submitForm;
   formBaseline = formValues();
-  // Opens on The record (step 1) everywhere. On a phone the section list is
-  // still one tap away: the header's "‹ edit" button is backToEditRoot.
-  formEditRoot = false;
+  // On a phone editing opens on the section list: pick the part to change, or
+  // log a play from there. Desktop has no such screen and opens on step 1.
+  formEditRoot = isPhone();
   setFormStep(1);
   document.getElementById('formOverlay').classList.remove('hidden');
   renderEditRoot();

@@ -963,23 +963,38 @@ test('advancing the add queue after a save does not turn the next record into an
 });
 
 // ── task 8: the edit root screen and its quick actions ─────────────────────
-// Editing an existing record on a phone opens on The record (step 1); the
-// header's "edit" button leads back to a section list: four rows previewing what each step already holds, plus the three
-// things actually done most (log a play, log a cleaning, add a note) as
+// Editing an existing record on a phone opens on a section list: four rows
+// previewing what each step already holds, plus the three things actually done
+// most (log a play, log a cleaning, add a note) as
 // one-tap actions with an Undo toast. Desktop is untouched — openEdit still
 // lands on step 1 with no root screen ever in the DOM's hidden state.
 
-test('editing on a phone opens on The record, with the section list one tap back', async () => {
-  const { win, doc, read } = await boot({ phone: true });
+test('editing on a phone opens on the section list', async () => {
+  const { win, doc } = await boot({ phone: true });
   try {
     win.openEdit(1);
-    assert.strictEqual(doc.getElementById('editRoot').hidden, true);
-    assert.strictEqual(read('formStep'), 1);
-    assert.match(doc.getElementById('formHeadCancel').textContent, /edit/i);
-    win.backToEditRoot();
     assert.strictEqual(doc.getElementById('editRoot').hidden, false);
     assert.strictEqual(doc.querySelectorAll('#editRoot .srow').length, 4);
     assert.strictEqual(doc.getElementById('formRail').hidden, true);
+    assert.ok([...doc.querySelectorAll('#formOverlay .form-step')].every(s => s.hidden));
+    // The section left open must not come back with the next record.
+    win.openEditSection(2);
+    win.openEdit(4);
+    assert.strictEqual(doc.getElementById('editRoot').hidden, false);
+  } finally {
+    win.close();
+  }
+});
+
+test('"add the songs" skips the section list and lands on the tracklist', async () => {
+  const { win, doc, read } = await boot({ phone: true });
+  try {
+    const go = /onclick="(openEdit\(\d+\);[^"]+)"/.exec(
+      read('dmTracksTabHTML({...records[0], tracks: null})'))[1];
+    read(go);
+    assert.strictEqual(read('formStep'), 4);
+    assert.strictEqual(doc.getElementById('editRoot').hidden, true);
+    assert.strictEqual(doc.querySelector('.form-step[data-step="4"]').hidden, false);
   } finally {
     win.close();
   }
@@ -1827,14 +1842,6 @@ test('the edit form on the phone still carries delete', async () => {
     win.openDetail(13);
     press(win, doc.getElementById('dmEdit'));
     assert.strictEqual(read('editingId'), 13);
-    // The edit button opens step 1; the section list (edit root, which holds
-    // delete) is one tap away via the header's "‹ edit" button.
-    assert.strictEqual(doc.getElementById('editRoot').hidden, true, 'opens on step 1, not the root');
-    // Dispatched directly, not through press(): this button carries a static
-    // onclick="closeForm()" attribute, which rebuildFormChrome replaces with a
-    // property handler (backToEditRoot) on a phone. press() would run the
-    // stale attribute, so a real click is the only way to hit the live one.
-    doc.getElementById('formHeadCancel').dispatchEvent(new win.MouseEvent('click', { bubbles: true }));
     const root = doc.getElementById('editRoot');
     assert.strictEqual(root.hidden, false, 'the phone edit root is showing for the record');
     const del = doc.getElementById('editRootDelete');
